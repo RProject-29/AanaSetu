@@ -11,13 +11,15 @@ import {
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const STORE_DIR = path.join(__dirname, '..', '..', 'data');
-const STORE_FILE = path.join(STORE_DIR, 'store.json');
+const getStoreFile = () => process.env.FILE_DB_PATH || path.join(__dirname, '..', '..', 'data', 'store.json');
 
 // Ensure directory exists
-if (!fs.existsSync(STORE_DIR)) {
-  fs.mkdirSync(STORE_DIR, { recursive: true });
-}
+const ensureStoreDir = () => {
+  const dir = path.dirname(getStoreFile());
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+};
 
 // In-memory cache + file sync
 let store = {
@@ -31,9 +33,11 @@ let store = {
 
 // Load or initialize store
 export const loadStore = () => {
+  const storeFile = getStoreFile();
+  ensureStoreDir();
   try {
-    if (fs.existsSync(STORE_FILE)) {
-      const raw = fs.readFileSync(STORE_FILE, 'utf-8');
+    if (fs.existsSync(storeFile)) {
+      const raw = fs.readFileSync(storeFile, 'utf-8');
       store = JSON.parse(raw);
     } else {
       store = {
@@ -41,16 +45,7 @@ export const loadStore = () => {
         volunteers: [...INITIAL_VOLUNTEERS],
         donors: [...INITIAL_DONORS],
         destinations: [...INITIAL_DESTINATIONS],
-        notifications: [
-          {
-            id: 'notif-01',
-            forRole: 'ADMIN',
-            title: 'Welcome to AnnaSetu Operational Command',
-            message: 'All 4 Bengaluru transit corridors flowing. 3 verified distribution points active.',
-            timestamp: new Date().toISOString(),
-            read: false
-          }
-        ],
+        notifications: [],
         corridors: [...INITIAL_CORRIDORS]
       };
       saveStore();
@@ -71,7 +66,8 @@ export const loadStore = () => {
 
 export const saveStore = () => {
   try {
-    fs.writeFileSync(STORE_FILE, JSON.stringify(store, null, 2), 'utf-8');
+    ensureStoreDir();
+    fs.writeFileSync(getStoreFile(), JSON.stringify(store, null, 2), 'utf-8');
   } catch (err) {
     console.error('[FileDB] Failed to write store.json:', err.message);
   }
@@ -109,6 +105,15 @@ export const fileDb = {
     list[index] = { ...list[index], ...updateFields, updatedAt: new Date().toISOString() };
     saveStore();
     return list[index];
+  },
+
+  remove(collectionName, id) {
+    const list = this.get(collectionName);
+    const index = list.findIndex(item => item.id === id || item._id === id);
+    if (index === -1) return null;
+    const [removed] = list.splice(index, 1);
+    saveStore();
+    return removed;
   },
 
   replace(collectionName, fullList) {

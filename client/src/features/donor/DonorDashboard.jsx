@@ -21,6 +21,8 @@ export const DonorDashboard = ({
   donations = [],
   donorUser = null,
   onOpenDonorLogin,
+  onOpenProfile,
+  onRequireProfileForDonation,
   onNavigateReport,
   onSelectDonation
 }) => {
@@ -45,8 +47,16 @@ export const DonorDashboard = ({
     .reduce((sum, d) => sum + (Number(d.quantityMeals) || 0), 0);
 
   const handleDonateClick = () => {
-    if (!isLoggedIn && onOpenDonorLogin) {
-      onOpenDonorLogin('Please sign in or enter your name to link your food donation.');
+    if (!isLoggedIn) {
+      if (onOpenDonorLogin) {
+        onOpenDonorLogin(
+          'Already registered? Enter your name/phone & password — or switch to New Registration to create your donor profile.',
+          'login',
+          true
+        );
+      } else if (onRequireProfileForDonation) {
+        onRequireProfileForDonation();
+      }
     } else {
       onNavigateReport();
     }
@@ -61,12 +71,12 @@ export const DonorDashboard = ({
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
         <div>
           <h1 style={{ fontSize: '15.5px', fontWeight: 800, letterSpacing: '-0.01em', margin: 0, color: 'var(--text-primary)' }}>
-            {isLoggedIn ? `Namaste, ${donorName} 🙏` : 'Namaste, Annadata 🙏'}
+            {isLoggedIn ? `Namaste, ${donorName} 🙏` : 'Namaste, Guest 🙏'}
           </h1>
           <p style={{ fontSize: '11px', color: 'var(--text-secondary)', margin: '2px 0 0 0' }}>
             {isLoggedIn
               ? (donorOrg || 'Surplus Food Donor')
-              : 'Sign in to personalize your donations'}
+              : 'Exploring AnnaSetu • Create a profile anytime to donate or rescue'}
           </p>
         </div>
 
@@ -93,7 +103,7 @@ export const DonorDashboard = ({
         ) : (
           <button
             type="button"
-            onClick={() => onOpenDonorLogin && onOpenDonorLogin()}
+            onClick={() => (onOpenProfile ? onOpenProfile() : onOpenDonorLogin && onOpenDonorLogin())}
             style={{
               padding: '4px 9px',
               backgroundColor: 'var(--brand-50)',
@@ -111,7 +121,7 @@ export const DonorDashboard = ({
             }}
           >
             <LogIn size={12} />
-            <span>Login as Donor</span>
+            <span>Create Profile</span>
           </button>
         )}
       </div>

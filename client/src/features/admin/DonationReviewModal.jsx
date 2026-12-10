@@ -65,7 +65,7 @@ export const DonationReviewModal = ({
   const destination = destinations.find(d => d.id === selectedDestinationId) || destinations[0];
   const volunteer = volunteers.find(v => v.id === selectedVolunteerId) || volunteers[0];
 
-  // Check if selected volunteer's route matches the donation's pickup address
+  // Check if selected volunteer's route/service area matches the donation's pickup address
   const isCorridorMatch = useMemo(() => {
     if (!volunteer || !donation?.pickupAddress) return false;
     const addr = donation.pickupAddress.toLowerCase();
@@ -73,14 +73,9 @@ export const DonationReviewModal = ({
     const areas = Array.isArray(volunteer.serviceAreas)
       ? volunteer.serviceAreas.join(' ').toLowerCase()
       : (volunteer.serviceAreas || '').toLowerCase();
-
-    return (
-      (addr.includes('indiranagar') && (route.includes('indiranagar') || areas.includes('indiranagar'))) ||
-      (addr.includes('whitefield') && (route.includes('whitefield') || areas.includes('whitefield'))) ||
-      (addr.includes('shivaji') && (route.includes('shivaji') || areas.includes('shivaji'))) ||
-      (addr.includes('ring rd') && route.includes('koramangala')) ||
-      (addr.includes('bda') && route.includes('indiranagar'))
-    );
+    const combined = `${route} ${areas}`;
+    const tokens = addr.split(/[\s,]+/).filter(t => t.length >= 4);
+    return tokens.some(tok => combined.includes(tok));
   }, [volunteer, donation]);
 
   // ALL HOOKS CALLED — NOW SAFE FOR EARLY RETURN
@@ -118,13 +113,36 @@ export const DonationReviewModal = ({
       <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
         {/* Top Summary Card */}
         <div className="as-card as-card-elevated" style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', padding: '12px' }}>
-          {donation.foodPhoto && (
-            <img
-              src={donation.foodPhoto}
-              alt="Food item"
-              style={{ width: '110px', height: '100px', borderRadius: 'var(--radius-md)', objectFit: 'cover', flexShrink: 0, border: '1px solid var(--border-default)' }}
-            />
-          )}
+          {(() => {
+            const gallery = Array.isArray(donation.foodPhotos) && donation.foodPhotos.length > 0
+              ? donation.foodPhotos
+              : (donation.foodPhoto ? [donation.foodPhoto] : []);
+            if (gallery.length === 0) return null;
+            return (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', flexShrink: 0 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: gallery.length === 1 ? '120px' : 'repeat(2, 68px)', gap: '5px' }}>
+                  {gallery.slice(0, 4).map((photoSrc, pIdx) => (
+                    <a key={pIdx} href={photoSrc} target="_blank" rel="noreferrer" title={`Open Food Photo #${pIdx + 1}`}>
+                      <img
+                        src={photoSrc}
+                        alt={`Food item ${pIdx + 1}`}
+                        style={{
+                          width: '100%',
+                          height: gallery.length === 1 ? '100px' : '56px',
+                          borderRadius: 'var(--radius-sm)',
+                          objectFit: 'cover',
+                          border: '1px solid var(--border-default)'
+                        }}
+                      />
+                    </a>
+                  ))}
+                </div>
+                <span style={{ fontSize: '10px', color: 'var(--text-tertiary)', fontWeight: 700, textAlign: 'center' }}>
+                  📷 {gallery.length} Food Photo{gallery.length > 1 ? 's' : ''}
+                </span>
+              </div>
+            );
+          })()}
           <div style={{ flex: '1 1 200px', minWidth: 0 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '6px' }}>
               <h3 style={{ fontSize: '15px', fontWeight: 800, color: 'var(--text-primary)' }}>{donation.foodDescription}</h3>
@@ -150,6 +168,87 @@ export const DonationReviewModal = ({
             </p>
           </div>
         </div>
+
+        {/* Full End-to-End Delivery & Photo Proof Audit Dossier (shown whenever pickup/delivery/proof exists) */}
+        {(donation.pickupPhoto || donation.proofDetails?.distributionPhoto || donation.status === DONATION_STATUS.COMPLETED || donation.status === DONATION_STATUS.PICKED_UP || donation.status === DONATION_STATUS.PROOF_SUBMITTED) && (
+          <div
+            style={{
+              padding: '12px',
+              borderRadius: 'var(--radius-md)',
+              backgroundColor: '#F8FAFC',
+              border: '1px solid #CBD5E1',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px'
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
+              <span style={{ fontSize: '12px', fontWeight: 800, color: '#0F172A', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                Complete Rescue &amp; Photo Proof Record (Stored in Database)
+              </span>
+              {donation.completedAt && (
+                <span style={{ fontSize: '11px', fontWeight: 700, color: '#059669' }}>
+                  ✓ Delivered: {new Date(donation.completedAt).toLocaleString()}
+                </span>
+              )}
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '8px', fontSize: '11.5px', color: '#334155' }}>
+              <div>
+                <strong style={{ display: 'block', color: '#0F172A' }}>Who Donated:</strong>
+                <span>{donation.donorName}{donation.donorOrg ? ` • ${donation.donorOrg}` : ''}</span>
+                {donation.donorPhone && <div style={{ color: '#64748B' }}>📞 {donation.donorPhone}</div>}
+              </div>
+              <div>
+                <strong style={{ display: 'block', color: '#0F172A' }}>Who Picked Up:</strong>
+                <span>{donation.assignedVolunteerName || 'Pending volunteer'}</span>
+                {(() => {
+                  const volObj = volunteers.find(v => v.id === donation.assignedVolunteerId || v.name === donation.assignedVolunteerName);
+                  return volObj?.phone ? <div style={{ color: '#64748B' }}>📞 {volObj.phone}</div> : null;
+                })()}
+                {donation.pickedUpAt && <div style={{ color: '#0284c7' }}>Picked: {new Date(donation.pickedUpAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>}
+              </div>
+              <div>
+                <strong style={{ display: 'block', color: '#0F172A' }}>Where Delivered:</strong>
+                <span>{donation.destinationName || 'Assigned Community Shelter'}</span>
+                {donation.proofDetails?.peopleServed && (
+                  <div style={{ color: '#059669', fontWeight: 700 }}>👥 {donation.proofDetails.peopleServed} people served ({donation.proofDetails.actualMealsDistributed || donation.quantityMeals} meals)</div>
+                )}
+              </div>
+            </div>
+
+            {(donation.pickupPhoto || donation.proofDetails?.distributionPhoto) && (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '8px' }}>
+                {donation.pickupPhoto && (
+                  <div style={{ borderRadius: '8px', overflow: 'hidden', border: '1px solid #38BDF8', backgroundColor: '#FFFFFF' }}>
+                    <a href={donation.pickupPhoto} target="_blank" rel="noreferrer">
+                      <img src={donation.pickupPhoto} alt="Pickup proof" style={{ width: '100%', height: '105px', objectFit: 'cover' }} />
+                    </a>
+                    <div style={{ padding: '4px 8px', fontSize: '10.5px', fontWeight: 700, color: '#0369A1' }}>
+                      📷 Pickup Proof Photo
+                    </div>
+                  </div>
+                )}
+                {donation.proofDetails?.distributionPhoto && (
+                  <div style={{ borderRadius: '8px', overflow: 'hidden', border: '1px solid #10B981', backgroundColor: '#FFFFFF' }}>
+                    <a href={donation.proofDetails.distributionPhoto} target="_blank" rel="noreferrer">
+                      <img src={donation.proofDetails.distributionPhoto} alt="Delivery distribution proof" style={{ width: '100%', height: '105px', objectFit: 'cover' }} />
+                    </a>
+                    <div style={{ padding: '4px 8px', fontSize: '10.5px', fontWeight: 700, color: '#047857' }}>
+                      📷 Final Delivery Proof Photo
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {donation.proofDetails?.notes && (
+              <div style={{ fontSize: '11.5px', color: '#475569', backgroundColor: '#FFFFFF', padding: '7px 9px', borderRadius: '6px', border: '1px solid #E2E8F0' }}>
+                <strong>Delivery Note:</strong> &ldquo;{donation.proofDetails.notes}&rdquo;
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Food Safety & Freshness Verification Checkbox Bar */}
         <div
@@ -212,7 +311,9 @@ export const DonationReviewModal = ({
             >
               {destinations.map(d => (
                 <option key={d.id} value={d.id}>
-                  {d.name} ({d.capacityMeals} meals capacity)
+                  {d.zoneCategory === 'HOTSPOT'
+                    ? `🔥 Hotspot${d.city ? ` (${d.city})` : ''}: ${d.name} (~${d.estimatedPeopleCount || d.capacityMeals || 50} people)`
+                    : `🏠 ${d.name} (${d.capacityMeals} meals capacity)`}
                 </option>
               ))}
             </select>

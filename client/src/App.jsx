@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { storageService } from './services/storageService';
 import { ROLES, VOLUNTEER_STATUS } from './constants/roles';
 import { DONATION_STATUS } from './constants/donationStatus';
+import { getDonationVolunteerProximity, resolveLocationCoords, haversineDistanceKm } from './utils/geoUtils';
 
 // Layout Components
 import { AppHeader } from './components/layout/AppHeader';
@@ -24,12 +25,15 @@ import { VolunteerHistoryPage } from './features/volunteer/VolunteerHistoryPage'
 
 // Admin Components
 import { AdminDashboard } from './features/admin/AdminDashboard';
+import { AdminLoginPage } from './features/admin/AdminLoginPage';
 
 // Profile & Modals
 import { ProfilePage } from './features/profile/ProfilePage';
 import { AchievementsModal } from './features/profile/AchievementsModal';
 import { VolunteerLoginModal } from './features/profile/VolunteerLoginModal';
 import { DonorLoginModal } from './features/profile/DonorLoginModal';
+import { HeroSplashIntro } from './components/onboarding/HeroSplashIntro';
+import { RoleWelcomeModal } from './components/onboarding/RoleWelcomeModal';
 
 // Import CSS
 import './styles/tokens.css';
@@ -50,10 +54,16 @@ const checkIsAdminRoute = () => {
   );
 };
 
+const FIRST_VISIT_POPUP_KEY = 'annasetu_first_visit_popup_v2_seen';
+
 export default function App() {
-  // Initialize storage
+  // Initialize storage and ensure unauthenticated visitors start on the Home Page
   useEffect(() => {
     storageService.init();
+    const donorSignedIn = Boolean(storageService.getDonorUser()?.name && storageService.getDonorUser()?.isLoggedIn !== false);
+    if (!donorSignedIn && !storageService.isVolunteerLoggedIn()) {
+      storageService.setActiveRole(ROLES.DONOR);
+    }
   }, []);
 
   // Separate Routing State: Admin is strictly accessible via /admin or #/admin
@@ -82,7 +92,13 @@ export default function App() {
   };
 
   // Reactive State
-  const [activeRole, setActiveRole] = useState(storageService.getActiveRole());
+  const [activeRole, setActiveRole] = useState(() => {
+    const donorSignedIn = Boolean(storageService.getDonorUser()?.name && storageService.getDonorUser()?.isLoggedIn !== false);
+    if (!donorSignedIn && !storageService.isVolunteerLoggedIn()) {
+      return ROLES.DONOR;
+    }
+    return storageService.getActiveRole();
+  });
   const [activeVolunteerId, setActiveVolunteerId] = useState(storageService.getActiveVolunteerId());
   const [isVolunteerLoggedIn, setIsVolunteerLoggedIn] = useState(storageService.isVolunteerLoggedIn());
   const [donations, setDonations] = useState(storageService.getDonations());
@@ -96,23 +112,50 @@ export default function App() {
   const [selectedDonation, setSelectedDonation] = useState(null);
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
 
-  // Global Interactive Modals
+  // Global Interactive & Onboarding Modals
+  const [showHeroSplash, setShowHeroSplash] = useState(!checkIsAdminRoute());
+  const [showRolePopup, setShowRolePopup] = useState(false);
   const [isAchievementsOpen, setIsAchievementsOpen] = useState(false);
   const [isLoginOpen, setIsLoginOpen] = useState(false);
   const [donorUser, setDonorUser] = useState(storageService.getDonorUser());
+  const [adminUser, setAdminUser] = useState(storageService.getAdminUser());
   const [isDonorLoginOpen, setIsDonorLoginOpen] = useState(false);
   const [donorLoginMessage, setDonorLoginMessage] = useState('');
+  const [donorLoginDefaultTab, setDonorLoginDefaultTab] = useState('login');
+  const [profilePromptMessage, setProfilePromptMessage] = useState('');
+  const [pendingDonateAfterLogin, setPendingDonateAfterLogin] = useState(false);
 
-  // First visit check: Recommend signing in as donor
-  useEffect(() => {
-    if (!storageService.isDonorLoggedIn() && !storageService.isDonorPopupSeen()) {
-      const timer = setTimeout(() => {
-        setIsDonorLoginOpen(true);
-        setDonorLoginMessage('Welcome to AnnaSetu! Please sign in or register as a Food Donor so your surplus food reports are linked directly to your name.');
-      }, 700);
-      return () => clearTimeout(timer);
+  const handleHeroSplashComplete = () => {
+    setShowHeroSplash(false);
+    const hasSignedInDonor = Boolean(storageService.getDonorUser()?.name && storageService.getDonorUser()?.isLoggedIn !== false);
+    const hasSignedInVolunteer = storageService.isVolunteerLoggedIn();
+    if (!hasSignedInDonor && !hasSignedInVolunteer) {
+      // Ensure actual Home Page is opened directly behind the popup
+      storageService.setActiveRole(ROLES.DONOR);
+      setActiveRole(ROLES.DONOR);
+      setDonorTab('home');
+      setSelectedDonation(null);
+
+      // Show small optional popup only on first-time visit
+      const hasSeenRolePopup = typeof window !== 'undefined' && localStorage.getItem(FIRST_VISIT_POPUP_KEY) === 'true';
+      if (!hasSeenRolePopup) {
+        setShowRolePopup(true);
+      }
     }
-  }, []);
+  };
+
+  const markFirstVisitPopupSeen = () => {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(FIRST_VISIT_POPUP_KEY, 'true');
+    }
+  };
+
+  const openDonorAuth = (msg = '', defaultTab = 'login', goToDonateAfter = false) => {
+    setDonorLoginMessage(msg || '');
+    setDonorLoginDefaultTab(defaultTab);
+    setPendingDonateAfterLogin(Boolean(goToDonateAfter));
+    setIsDonorLoginOpen(true);
+  };
 
   // Synchronize state when custom event fires
   useEffect(() => {
@@ -121,6 +164,7 @@ export default function App() {
       setActiveVolunteerId(storageService.getActiveVolunteerId());
       setIsVolunteerLoggedIn(storageService.isVolunteerLoggedIn());
       setDonorUser(storageService.getDonorUser());
+      setAdminUser(storageService.getAdminUser());
       setDonations(storageService.getDonations());
       setDestinations(storageService.getDestinations());
       setVolunteers(storageService.getVolunteers());
@@ -146,11 +190,11 @@ export default function App() {
   // Active rescue item for volunteer
   const activeRescueItem = donations.find(
     d => (d.assignedVolunteerId === currentVolunteer?.id || d.assignedVolunteerName === currentVolunteer?.name) &&
-         (d.status === DONATION_STATUS.ACCEPTED ||
-          d.status === DONATION_STATUS.VOLUNTEER_AT_PICKUP ||
-          d.status === DONATION_STATUS.PICKED_UP ||
-          d.status === DONATION_STATUS.DISTRIBUTION_IN_PROGRESS ||
-          d.status === DONATION_STATUS.PROOF_SUBMITTED)
+      (d.status === DONATION_STATUS.ACCEPTED ||
+        d.status === DONATION_STATUS.VOLUNTEER_AT_PICKUP ||
+        d.status === DONATION_STATUS.PICKED_UP ||
+        d.status === DONATION_STATUS.DISTRIBUTION_IN_PROGRESS ||
+        d.status === DONATION_STATUS.PROOF_SUBMITTED)
   );
 
   // Role Switch Handler (Community App: Donor / Volunteer)
@@ -164,6 +208,11 @@ export default function App() {
   // Permanent Navigation Handlers
   const handleNavigateHome = () => {
     setSelectedDonation(null);
+    setProfilePromptMessage('');
+    if (communityRole === ROLES.VOLUNTEER && !isVolunteerLoggedIn) {
+      storageService.setActiveRole(ROLES.DONOR);
+      setActiveRole(ROLES.DONOR);
+    }
     setDonorTab('home');
     setVolunteerTab('home');
   };
@@ -181,22 +230,60 @@ export default function App() {
       setVolunteerTab('home');
       return;
     }
+    if (communityRole === ROLES.VOLUNTEER && !isVolunteerLoggedIn) {
+      storageService.setActiveRole(ROLES.DONOR);
+      setActiveRole(ROLES.DONOR);
+      setDonorTab('home');
+      return;
+    }
     if (typeof window !== 'undefined' && window.history.length > 1) {
       window.history.back();
     }
   };
 
-  const handleNavigateProfile = () => {
+  const handleNavigateProfile = (promptMsg = '') => {
     setSelectedDonation(null);
+    setProfilePromptMessage(typeof promptMsg === 'string' ? promptMsg : '');
     if (communityRole === ROLES.DONOR) {
       setDonorTab('profile');
+    } else if (!isVolunteerLoggedIn) {
+      storageService.setActiveRole(ROLES.DONOR);
+      setActiveRole(ROLES.DONOR);
+      setDonorTab('profile');
     } else {
-      if (!isVolunteerLoggedIn) {
-        setIsLoginOpen(true);
-      } else {
-        setVolunteerTab('profile');
-      }
+      setVolunteerTab('profile');
     }
+  };
+
+  const handleSelectRoleDonor = () => {
+    markFirstVisitPopupSeen();
+    setShowRolePopup(false);
+    setSelectedDonation(null);
+    setProfilePromptMessage('');
+    storageService.setActiveRole(ROLES.DONOR);
+    setActiveRole(ROLES.DONOR);
+    setDonorTab('home');
+    openDonorAuth('Create your Annadata (Food Donor) account, or switch to Sign In if already registered.', 'register', false);
+  };
+
+  const handleSelectRoleRescuer = () => {
+    markFirstVisitPopupSeen();
+    setShowRolePopup(false);
+    setSelectedDonation(null);
+    setProfilePromptMessage('');
+    storageService.setActiveRole(ROLES.VOLUNTEER);
+    setActiveRole(ROLES.VOLUNTEER);
+    setVolunteerTab('register');
+  };
+
+  const handleSelectRoleGuest = () => {
+    markFirstVisitPopupSeen();
+    setShowRolePopup(false);
+    setSelectedDonation(null);
+    setProfilePromptMessage('');
+    storageService.setActiveRole(ROLES.DONOR);
+    setActiveRole(ROLES.DONOR);
+    setDonorTab('home');
   };
 
   const handleNavigateRegister = () => {
@@ -235,7 +322,12 @@ export default function App() {
     setIsDonorLoginOpen(false);
     setActiveRole(ROLES.DONOR);
     storageService.setActiveRole(ROLES.DONOR);
-    setDonorTab('home'); // Opens Annadata's personal dashboard
+    if (pendingDonateAfterLogin) {
+      setPendingDonateAfterLogin(false);
+      setDonorTab('report');
+    } else {
+      setDonorTab('home'); // Opens Annadata's personal dashboard
+    }
   };
 
   const handleDonorLogout = () => {
@@ -244,10 +336,10 @@ export default function App() {
     setDonorTab('home');
   };
 
-  const handleCreateDonation = (newDonationData) => {
-    const created = storageService.addDonation(newDonationData);
+  const handleCreateDonation = async (newDonationData) => {
+    const result = await storageService.addDonation(newDonationData);
     setDonations(storageService.getDonations());
-    return created;
+    return result;
   };
 
   // Volunteer Actions
@@ -264,10 +356,32 @@ export default function App() {
   };
 
   const handleAcceptOffer = (donationId) => {
+    const targetDonation = donations.find(d => d.id === donationId);
+    let chosenDest = destinations.find(d => d.id === targetDonation?.destinationId);
+    if (!chosenDest && destinations.length > 0 && targetDonation) {
+      const pickupTuple = resolveLocationCoords(targetDonation.pickupAddress || '', targetDonation.pickupCoordinates, 0);
+      const activeDests = destinations.filter(d => d.active !== false);
+      const pool = activeDests.length > 0 ? activeDests : destinations;
+      chosenDest = pool.reduce((best, cand) => {
+        if (!best) return cand;
+        const bCoords = resolveLocationCoords(best.address || best.name, best.coordinates, 1);
+        const cCoords = resolveLocationCoords(cand.address || cand.name, cand.coordinates, 2);
+        const bDist = haversineDistanceKm(pickupTuple[0], pickupTuple[1], bCoords[0], bCoords[1]) ?? 9999;
+        const cDist = haversineDistanceKm(pickupTuple[0], pickupTuple[1], cCoords[0], cCoords[1]) ?? 9999;
+        return cDist < bDist ? cand : best;
+      }, null);
+    }
+
     storageService.updateDonationStatus(
       donationId,
       DONATION_STATUS.ACCEPTED,
-      { statusNote: `Volunteer ${currentVolunteer?.name} committed to rescue.` },
+      {
+        assignedVolunteerId: currentVolunteer?.id,
+        assignedVolunteerName: currentVolunteer?.name,
+        destinationId: chosenDest?.id || targetDonation?.destinationId,
+        destinationName: chosenDest?.name || targetDonation?.destinationName || 'Assigned Community Shelter',
+        statusNote: `Volunteer ${currentVolunteer?.name} accepted rescue & locked route${chosenDest?.name ? ` to ${chosenDest.name}` : ''}. Now on the way to pickup!`
+      },
       `Volunteer (${currentVolunteer?.name})`
     );
     setVolunteerTab('active');
@@ -280,7 +394,8 @@ export default function App() {
       {
         assignedVolunteerId: null,
         assignedVolunteerName: null,
-        statusNote: `Volunteer declined: ${reason}. Returned to matching queue.`
+        declinedVolunteerId: currentVolunteer?.id,
+        statusNote: `Volunteer ${currentVolunteer?.name || 'Sevak'} declined: ${reason}. Returned to matching queue.`
       },
       `Volunteer (${currentVolunteer?.name})`
     );
@@ -297,10 +412,51 @@ export default function App() {
 
   // Community role: mobile panel cannot be admin
   const communityRole = activeRole === ROLES.ADMIN ? ROLES.DONOR : activeRole;
+  const isDonorSignedIn = Boolean(donorUser && donorUser.name && donorUser.isLoggedIn !== false);
+
+  // Scope Donor portal views to the signed-in donor's own donations (Guest sees a clean fresh screen)
+  const donorOwnedDonations = isDonorSignedIn
+    ? donations.filter((d) => {
+      const userDigits = String(donorUser.phone || '').replace(/\D/g, '').slice(-10);
+      const donDigits = String(d.donorPhone || '').replace(/\D/g, '').slice(-10);
+      if (userDigits && donDigits && userDigits === donDigits) return true;
+      return Boolean(
+        donorUser.name &&
+        d.donorName &&
+        d.donorName.trim().toLowerCase() === donorUser.name.trim().toLowerCase()
+      );
+    })
+    : [];
+
+  const visibleNotifications = notifications.filter((n) => {
+    if (n.forRole && n.forRole !== communityRole) return false;
+    if (communityRole === ROLES.DONOR) {
+      if (!isDonorSignedIn) return false;
+      if (n.donationId) {
+        return donorOwnedDonations.some((d) => d.id === n.donationId);
+      }
+    }
+    if (communityRole === ROLES.VOLUNTEER) {
+      if (!isVolunteerLoggedIn) return false;
+      if (n.recipientId && currentVolunteer?.id && n.recipientId !== currentVolunteer.id) return false;
+    }
+    return true;
+  });
 
   // 1. ADMIN SURFACE: Dedicated Route (/admin or #/admin)
-  // Full desktop layout with no mobile simulator constraints, untouched dark slate command center
+  // Full desktop layout with no mobile simulator constraints, gated behind Admin JWT authentication
   if (isAdminRoute) {
+    if (!adminUser) {
+      return (
+        <div className="annasetu-app admin-portal-page">
+          <AdminLoginPage
+            onLoginSuccess={(admin) => setAdminUser(admin)}
+            onNavigateApp={navigateToApp}
+          />
+        </div>
+      );
+    }
+
     return (
       <div className="annasetu-app admin-portal-page">
         <main className="admin-main-viewport">
@@ -316,6 +472,10 @@ export default function App() {
               storageService.addDestination(dest);
             }}
             onNavigateApp={navigateToApp}
+            onLogoutAdmin={() => {
+              storageService.logoutAdmin();
+              setAdminUser(null);
+            }}
           />
         </main>
       </div>
@@ -352,14 +512,11 @@ export default function App() {
               onRoleChange={handleRoleChange}
               onLogout={handleVolunteerLogout}
               onOpenLogin={() => setIsLoginOpen(true)}
-              onOpenDonorLogin={(msg) => {
-                setDonorLoginMessage(msg || '');
-                setIsDonorLoginOpen(true);
-              }}
+              onOpenDonorLogin={(msg, defaultTab = 'login') => openDonorAuth(msg, defaultTab)}
               onDonorLogout={handleDonorLogout}
               onBack={handleNavigateBack}
               onOpenNotifications={() => setIsNotificationOpen(true)}
-              unreadNotificationsCount={notifications.filter(n => (!n.forRole || n.forRole === communityRole) && !n.read).length}
+              unreadNotificationsCount={visibleNotifications.filter(n => !n.read).length}
             />
 
             <div className="app-content-scroll">
@@ -374,12 +531,13 @@ export default function App() {
                 <>
                   {donorTab === 'home' && (
                     <DonorDashboard
-                      donations={donations}
+                      donations={donorOwnedDonations}
                       donorUser={donorUser}
-                      onOpenDonorLogin={(msg) => {
-                        setDonorLoginMessage(msg || '');
-                        setIsDonorLoginOpen(true);
-                      }}
+                      isVolunteerLoggedIn={isVolunteerLoggedIn}
+                      onOpenDonorLogin={(msg, defaultTab = 'login', goToDonateAfter = false) =>
+                        openDonorAuth(msg, defaultTab, goToDonateAfter)
+                      }
+                      onOpenProfile={() => handleNavigateProfile()}
                       onNavigateReport={() => setDonorTab('report')}
                       onSelectDonation={(d) => setSelectedDonation(d)}
                     />
@@ -388,27 +546,30 @@ export default function App() {
                     <ReportFoodPage
                       onBack={() => setDonorTab('home')}
                       onSubmitSuccess={handleCreateDonation}
+                      onRequireAuth={() => openDonorAuth('Sign in as Food Donor (Annadata) so your surplus food request publishes live to Admin & volunteers.', 'login', true)}
                       onTrackDonation={(created) => setSelectedDonation(created)}
                       onNavigateHistory={() => setDonorTab('history')}
                     />
                   )}
                   {donorTab === 'history' && (
                     <DonorHistoryPage
-                      donations={donations}
+                      donations={donorOwnedDonations}
                       onSelectDonation={(d) => setSelectedDonation(d)}
                     />
                   )}
                   {donorTab === 'profile' && (
                     <ProfilePage
                       role={communityRole}
+                      volunteer={currentVolunteer}
+                      isLoggedIn={isVolunteerLoggedIn}
                       donorUser={donorUser}
+                      profilePromptMessage={profilePromptMessage}
                       onResetDemo={() => storageService.resetDemoData()}
                       onSwitchRole={handleRoleChange}
                       onNavigateHistory={() => setDonorTab('history')}
-                      onOpenDonorLogin={(msg) => {
-                        setDonorLoginMessage(msg || '');
-                        setIsDonorLoginOpen(true);
-                      }}
+                      onOpenDonorLogin={(msg, defaultTab = 'login') => openDonorAuth(msg, defaultTab)}
+                      onNavigateLogin={() => setIsLoginOpen(true)}
+                      onNavigateRegister={handleNavigateRegister}
                       onDonorLogout={handleDonorLogout}
                       onUpdateDonorProfile={(updated) => {
                         setDonorUser(updated);
@@ -423,6 +584,17 @@ export default function App() {
                     onSubmitRegistration={handleRegisterVolunteer}
                     onNavigateLogin={() => setIsLoginOpen(true)}
                     onBack={() => setVolunteerTab('home')}
+                  />
+                ) : !isVolunteerLoggedIn ? (
+                  <ProfilePage
+                    role={ROLES.VOLUNTEER}
+                    volunteer={currentVolunteer}
+                    donorUser={donorUser}
+                    isLoggedIn={false}
+                    onSwitchRole={handleRoleChange}
+                    onOpenDonorLogin={(msg, defaultTab = 'login') => openDonorAuth(msg, defaultTab)}
+                    onNavigateLogin={() => setIsLoginOpen(true)}
+                    onNavigateRegister={handleNavigateRegister}
                   />
                 ) : volunteerTab === 'history' ? (
                   <VolunteerHistoryPage
@@ -453,6 +625,7 @@ export default function App() {
                       <VolunteerDashboard
                         volunteer={currentVolunteer}
                         donations={donations}
+                        destinations={destinations}
                         onToggleAvailability={() => {
                           storageService.toggleVolunteerAvailability(currentVolunteer.id);
                         }}
@@ -466,10 +639,26 @@ export default function App() {
                     )}
                     {volunteerTab === 'requests' && (
                       <VolunteerOffersPage
-                        offers={donations.filter(
-                          d => d.status === DONATION_STATUS.ASSIGNED_AWAITING_ACCEPTANCE &&
-                               (d.assignedVolunteerId === currentVolunteer?.id || d.assignedVolunteerName === currentVolunteer?.name)
-                        )}
+                        volunteer={currentVolunteer}
+                        offers={donations.filter(d => {
+                          if (
+                            d.status === DONATION_STATUS.ASSIGNED_AWAITING_ACCEPTANCE &&
+                            (d.assignedVolunteerId === currentVolunteer?.id || d.assignedVolunteerName === currentVolunteer?.name)
+                          ) {
+                            return true;
+                          }
+                          if (
+                            !d.assignedVolunteerId &&
+                            currentVolunteer?.status === VOLUNTEER_STATUS.VERIFIED_ACTIVE &&
+                            currentVolunteer?.isAvailable !== false &&
+                            (d.status === DONATION_STATUS.SUBMITTED ||
+                              d.status === DONATION_STATUS.UNDER_REVIEW ||
+                              d.status === DONATION_STATUS.APPROVED_FOR_MATCHING)
+                          ) {
+                            return getDonationVolunteerProximity(d, currentVolunteer, storageService.getLiveVolunteerLocations()).isNear;
+                          }
+                          return false;
+                        })}
                         onAcceptOffer={handleAcceptOffer}
                         onDeclineOffer={handleDeclineOffer}
                         onBack={() => setVolunteerTab('home')}
@@ -478,6 +667,7 @@ export default function App() {
                     {volunteerTab === 'active' && (
                       <ActiveRescuePage
                         rescue={activeRescueItem}
+                        destinations={destinations}
                         onUpdateStatus={handleUpdateStatus}
                         onBack={() => setVolunteerTab('home')}
                       />
@@ -510,10 +700,10 @@ export default function App() {
                 currentTab={donorTab}
                 isTracking={selectedDonation !== null}
                 hasActiveDonation={Boolean(
-                  donations.find(
+                  donorOwnedDonations.find(
                     d => d.status !== DONATION_STATUS.COMPLETED &&
-                         d.status !== DONATION_STATUS.CANCELLED &&
-                         d.status !== DONATION_STATUS.EXPIRED
+                      d.status !== DONATION_STATUS.CANCELLED &&
+                      d.status !== DONATION_STATUS.EXPIRED
                   )
                 )}
                 onNavigateHome={() => {
@@ -525,15 +715,15 @@ export default function App() {
                   setDonorTab('history');
                 }}
                 onNavigateTrack={() => {
-                  const active = donations.find(
+                  const active = donorOwnedDonations.find(
                     d => d.status !== DONATION_STATUS.COMPLETED &&
-                         d.status !== DONATION_STATUS.CANCELLED &&
-                         d.status !== DONATION_STATUS.EXPIRED
+                      d.status !== DONATION_STATUS.CANCELLED &&
+                      d.status !== DONATION_STATUS.EXPIRED
                   );
                   if (active) {
                     setSelectedDonation(active);
-                  } else if (donations.length > 0) {
-                    setSelectedDonation(donations[0]);
+                  } else if (donorOwnedDonations.length > 0) {
+                    setSelectedDonation(donorOwnedDonations[0]);
                   } else {
                     setDonorTab('history');
                   }
@@ -546,7 +736,7 @@ export default function App() {
           <NotificationDrawer
             isOpen={isNotificationOpen}
             onClose={() => setIsNotificationOpen(false)}
-            notifications={notifications.filter(n => !n.forRole || n.forRole === communityRole)}
+            notifications={visibleNotifications}
             onMarkRead={(id) => storageService.markNotificationRead(id)}
             onMarkAllRead={() => storageService.markAllNotificationsRead(communityRole)}
             onSelectDonation={(donationId) => {
@@ -575,10 +765,29 @@ export default function App() {
             isOpen={isDonorLoginOpen}
             onClose={() => {
               setIsDonorLoginOpen(false);
+              setPendingDonateAfterLogin(false);
               storageService.setDonorPopupSeen(true);
             }}
             onLoginSuccess={handleDonorLoginSuccess}
             initialMessage={donorLoginMessage}
+            defaultTab={donorLoginDefaultTab}
+          />
+
+          {/* 1. Initial 2-3s Animated Thematic Hero Splash Intro */}
+          {showHeroSplash && (
+            <HeroSplashIntro
+              durationMs={2700}
+              onComplete={handleHeroSplashComplete}
+            />
+          )}
+
+          {/* 2. Optional Role Selection Popup After Splash (Cross (X) = Browse as Guest) */}
+          <RoleWelcomeModal
+            isOpen={showRolePopup}
+            onCloseGuest={handleSelectRoleGuest}
+            onSelectDonor={handleSelectRoleDonor}
+            onSelectRescuer={handleSelectRoleRescuer}
+            onSelectGuest={handleSelectRoleGuest}
           />
         </div>
 

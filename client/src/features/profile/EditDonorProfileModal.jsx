@@ -55,46 +55,47 @@ export const EditDonorProfileModal = ({
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
 
-    // Verify current password for security
-    if (donorUser?.password && !storageService.verifyDonorPassword(formData.currentPassword)) {
-      setError('Incorrect current password. Please enter the password you set during registration.');
-      return;
+    // Verify current password against backend (or offline cache) when changing password or when provided
+    if (formData.newPassword.trim() || formData.currentPassword.trim()) {
+      const isValid = await storageService.verifyDonorPasswordAsync(formData.currentPassword);
+      if (!isValid) {
+        setError('Incorrect current password. Please enter the password you set during registration.');
+        return;
+      }
     }
 
     setSaving(true);
 
-    setTimeout(() => {
-      const updatePayload = {
-        name: formData.name.trim(),
-        org: formData.org.trim(),
-        phone: formData.phone.trim(),
-        email: formData.email.trim(),
-        address: formData.address.trim(),
-        landmark: formData.landmark.trim()
-      };
+    const updatePayload = {
+      name: formData.name.trim(),
+      org: formData.org.trim(),
+      phone: formData.phone.trim(),
+      email: formData.email.trim(),
+      address: formData.address.trim(),
+      landmark: formData.landmark.trim()
+    };
 
-      if (formData.newPassword.trim()) {
-        updatePayload.password = formData.newPassword.trim();
-      }
+    if (formData.newPassword.trim()) {
+      updatePayload.password = formData.newPassword.trim();
+    }
 
-      const res = storageService.updateDonorProfile(updatePayload);
-      setSaving(false);
+    const res = storageService.updateDonorProfile(updatePayload);
+    setSaving(false);
 
-      if (res.success) {
-        setSuccess(true);
-        if (onSave) onSave(res.donor);
-        setTimeout(() => {
-          setSuccess(false);
-          onClose();
-        }, 600);
-      } else {
-        setError(res.error || 'Failed to update profile.');
-      }
-    }, 350);
+    if (res.success) {
+      setSuccess(true);
+      if (onSave) onSave(res.donor);
+      setTimeout(() => {
+        setSuccess(false);
+        onClose();
+      }, 600);
+    } else {
+      setError(res.error || 'Failed to update profile.');
+    }
   };
 
   return (
@@ -226,7 +227,7 @@ export const EditDonorProfileModal = ({
               type="text"
               value={formData.address}
               onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-              placeholder="e.g. 80 Feet Road, Indiranagar, Bengaluru"
+              placeholder="e.g. FC Road, Shivajinagar, Pune, Maharashtra"
               style={{ paddingLeft: '30px', padding: '7px 8px 7px 30px', fontSize: '12px', width: '100%', boxSizing: 'border-box' }}
             />
           </div>

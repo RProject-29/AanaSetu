@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 
 const NotificationSchema = new mongoose.Schema(
   {
+    id: { type: String, index: true },
     forRole: { type: String, enum: ['DONOR', 'VOLUNTEER', 'ADMIN'] },
     recipientId: { type: String },
     title: { type: String, required: true },

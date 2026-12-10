@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Button } from '../../components/common/Button';
 import { CountdownTimer } from '../../components/common/CountdownTimer';
 import { StatusChip } from '../../components/common/StatusChip';
 import { Modal } from '../../components/common/Modal';
 import { DONATION_STATUS } from '../../constants/donationStatus';
+import { storageService } from '../../services/storageService';
 import {
   Route,
   Navigation,
@@ -27,118 +28,66 @@ import {
 } from 'lucide-react';
 import { LiveVolunteerRouteMap } from './LiveVolunteerRouteMap';
 
-const INITIAL_CORRIDORS = [
-  {
-    id: 'corridor-01',
-    name: 'Indiranagar ➔ Domlur ➔ Koramangala ➔ Silk Board',
-    shortName: 'Central-East Tech Artery',
-    lengthKm: 11.4,
-    trafficLevel: 'LOW', // 'LOW' | 'MODERATE' | 'HIGH'
-    trafficStatusText: 'Optimal Flow • Green Transit Corridor',
-    typicalDelayMins: 4,
-    keyWaypoints: ['Indiranagar 100ft Rd', 'Domlur Flyover', 'Sony World Signal', 'Silk Board Jn'],
-    recommendedTransport: 'Two-Wheeler (Agile Insulated Crate)',
-    transportReason: 'Cuts through evening Silk Board & Sony World signal queues without stall.',
-    bypassRouteName: 'Inner Ring Rd via 80ft Road Link',
-    assignedVolunteerNames: ['Aarav Patel', 'Rohan Joshi'],
-    hotspotInfo: 'Silk Board junction bottleneck between 6:30 PM – 8:00 PM peak.',
-    searchKeywords: ['indiranagar', 'domlur', 'koramangala', 'silk board', 'ring rd', 'bda']
-  },
-  {
-    id: 'corridor-02',
-    name: 'Whitefield ➔ Marathahalli ➔ Bellandur ➔ Sarjapur Rd',
-    shortName: 'Eastern IT & Outer Ring Corridor',
-    lengthKm: 14.8,
-    trafficLevel: 'MODERATE',
-    trafficStatusText: 'Moderate Peak • Outer Ring Road Volume',
-    typicalDelayMins: 14,
-    keyWaypoints: ['ITPL Main Gate', 'Hope Farm Jn', 'Marathahalli Underpass', 'Bellandur EcoSpace'],
-    recommendedTransport: 'Four-Wheeler / Utility Van',
-    transportReason: 'Required for high-volume corporate tech park cafeterias (>150 meals bulk).',
-    bypassRouteName: 'Varthur Kodi Rd bypass avoiding Marathahalli flyover',
-    assignedVolunteerNames: ['Priya Nair', 'Meera Iyer'],
-    hotspotInfo: 'Marathahalli bridge & Bellandur EcoSpace exit merge points.',
-    searchKeywords: ['whitefield', 'marathahalli', 'bellandur', 'sarjapur', 'itpl']
-  },
-  {
-    id: 'corridor-03',
-    name: 'Shivaji Nagar ➔ Frazer Town ➔ MG Road ➔ Ulsoor',
-    shortName: 'Central Heritage Corridor',
-    lengthKm: 7.2,
-    trafficLevel: 'LOW',
-    trafficStatusText: 'Fast Clearance • Steady Transit',
-    typicalDelayMins: 3,
-    keyWaypoints: ['Shivaji Nagar Bus Stand', 'Coles Park', 'MG Road Metro', 'Ulsoor Gurudwara'],
-    recommendedTransport: 'Two-Wheeler or Utility Van',
-    transportReason: 'Narrow commercial alleys; two-wheelers navigate market entries faster.',
-    bypassRouteName: 'Cubbon Road straight link to Halasuru',
-    assignedVolunteerNames: ['Vikram Joshi'],
-    hotspotInfo: 'Shivaji Nagar market entrance pedestrian crossings.',
-    searchKeywords: ['shivaji', 'frazer', 'mg road', 'ulsoor', 'cantonment']
-  },
-  {
-    id: 'corridor-04',
-    name: 'Jayanagar ➔ JP Nagar ➔ Banashankari ➔ Kanakapura Rd',
-    shortName: 'South Bengaluru Metro Artery',
-    lengthKm: 9.6,
-    trafficLevel: 'LOW',
-    trafficStatusText: 'Smooth Transit • Elevated Metro Corridor',
-    typicalDelayMins: 5,
-    keyWaypoints: ['Jayanagar 4th Block', 'JP Nagar 15th Cross', 'Banashankari Temple', 'Sarakki Jn'],
-    recommendedTransport: 'Two-Wheeler or Four-Wheeler',
-    transportReason: 'Wide arterial avenues; suitable for mixed vehicle dispatch.',
-    bypassRouteName: 'Ring Road underpass straight link',
-    assignedVolunteerNames: ['Kavita Menon'],
-    hotspotInfo: 'Sarakki junction right-turn peak queue.',
-    searchKeywords: ['jayanagar', 'jp nagar', 'banashankari', 'kanakapura']
-  }
-];
-
 export const CorridorTrafficCommand = ({
   donations = [],
   volunteers = [],
+  destinations = [],
+  selectedCity,
+  onSelectCity,
   onRerouteMission,
   onBroadcastAdvisory
 }) => {
-  const [corridors, setCorridors] = useState(INITIAL_CORRIDORS);
-  const [simulatedJamCorridorId, setSimulatedJamCorridorId] = useState(null);
+  const [corridors, setCorridors] = useState(() => storageService.getCorridors());
+  const [simulatedJamCorridorId, setSimulatedJamCorridorId] = useState(() => {
+    const jammed = storageService.getCorridors().find(c => c.trafficLevel === 'HIGH');
+    return jammed ? jammed.id : null;
+  });
   const [selectedCorridorForAdvisory, setSelectedCorridorForAdvisory] = useState(null);
   const [advisoryMessage, setAdvisoryMessage] = useState('');
   const [rerouteSuccessMessage, setRerouteSuccessMessage] = useState('');
   const [activeView, setActiveView] = useState('MAP'); // 'MAP' | 'CARDS' | 'SPLIT'
+
+  useEffect(() => {
+    const syncCorridors = () => {
+      const latest = storageService.getCorridors();
+      setCorridors(latest);
+      const jammed = latest.find(c => c.trafficLevel === 'HIGH');
+      setSimulatedJamCorridorId(jammed ? jammed.id : null);
+    };
+    window.addEventListener('annasetu:stateChange', syncCorridors);
+    return () => window.removeEventListener('annasetu:stateChange', syncCorridors);
+  }, []);
 
   // Toggle Traffic Jam Simulation for Demo & Operational Readiness
   const handleToggleSimulation = (corridorId) => {
     if (simulatedJamCorridorId === corridorId) {
       // Clear simulation
       setSimulatedJamCorridorId(null);
-      setCorridors(prev =>
-        prev.map(c =>
-          c.id === corridorId
-            ? {
-                ...c,
-                trafficLevel: 'LOW',
-                trafficStatusText: 'Optimal Flow • Green Transit Corridor',
-                typicalDelayMins: 4
-              }
-            : c
-        )
-      );
+      const resetUpdates = {
+        trafficLevel: 'LOW',
+        trafficStatusText: 'Optimal Flow • Green Transit Corridor',
+        typicalDelayMins: 4
+      };
+      const updated = storageService.updateCorridorTraffic(corridorId, resetUpdates);
+      setCorridors(updated);
     } else {
+      // Clear previous jammed corridor if another was simulated
+      if (simulatedJamCorridorId) {
+        storageService.updateCorridorTraffic(simulatedJamCorridorId, {
+          trafficLevel: 'LOW',
+          trafficStatusText: 'Optimal Flow • Green Transit Corridor',
+          typicalDelayMins: 4
+        });
+      }
       // Activate simulated jam
       setSimulatedJamCorridorId(corridorId);
-      setCorridors(prev =>
-        prev.map(c =>
-          c.id === corridorId
-            ? {
-                ...c,
-                trafficLevel: 'HIGH',
-                trafficStatusText: '🚨 HEAVY CONGESTION • Peak Signal Queue Backed Up (+26 min)',
-                typicalDelayMins: 28
-              }
-            : c
-        )
-      );
+      const jamUpdates = {
+        trafficLevel: 'HIGH',
+        trafficStatusText: '🚨 HEAVY CONGESTION • Peak Signal Queue Backed Up (+26 min)',
+        typicalDelayMins: 28
+      };
+      const updated = storageService.updateCorridorTraffic(corridorId, jamUpdates);
+      setCorridors(updated);
     }
   };
 
@@ -147,7 +96,7 @@ export const CorridorTrafficCommand = ({
     // Find active donations matching this corridor
     const matchedDonations = donations.filter(d => {
       const addr = (d.pickupAddress || '').toLowerCase();
-      return corridor.searchKeywords.some(kw => addr.includes(kw));
+      return (corridor.searchKeywords || []).some(kw => addr.includes(kw));
     });
 
     const activeDonation = matchedDonations.find(
@@ -161,7 +110,7 @@ export const CorridorTrafficCommand = ({
 
     if (activeDonation && onRerouteMission) {
       const note = `Admin Traffic Command: Activated detour via ${corridor.bypassRouteName} to bypass congestion on ${corridor.name}. Saves est. 16 mins transit time.`;
-      onRerouteMission(activeDonation.id, note, corridor.bypassRouteName);
+      onRerouteMission(activeDonation.id, note, corridor.bypassRouteName, corridor.name);
       setRerouteSuccessMessage(`✓ Detour Bypass Activated for #${activeDonation.publicReference}: Diverted via ${corridor.bypassRouteName}. Courier notified via push alert.`);
       setTimeout(() => setRerouteSuccessMessage(''), 7000);
     }
@@ -210,7 +159,7 @@ export const CorridorTrafficCommand = ({
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Compass size={20} style={{ color: '#60a5fa' }} />
               <h2 style={{ fontSize: '18px', fontWeight: 800, color: '#f8fafc' }}>
-                Bengaluru Commute Corridors & City Traffic Command
+                Maharashtra Commute Corridors &amp; City Traffic Command
               </h2>
             </div>
             <p style={{ fontSize: '12.5px', color: 'var(--text-secondary)', marginTop: '4px', maxWidth: '780px', lineHeight: 1.4 }}>
@@ -356,6 +305,9 @@ export const CorridorTrafficCommand = ({
           corridors={corridors}
           donations={donations}
           volunteers={volunteers}
+          destinations={destinations}
+          selectedCity={selectedCity}
+          onSelectCity={onSelectCity}
           simulatedJamCorridorId={simulatedJamCorridorId}
           onToggleJam={handleToggleSimulation}
           onExecuteDetour={handleExecuteDetour}

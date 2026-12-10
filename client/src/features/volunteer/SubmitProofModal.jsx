@@ -4,6 +4,7 @@ import { Button } from '../../components/common/Button';
 import { SAMPLE_FOOD_PHOTOS, SAMPLE_DISTRIBUTION_PROOFS } from '../../services/mockData';
 import { PhotoCaptureInput } from '../../components/common/PhotoCaptureInput';
 import { Camera, CheckCircle2, MapPin, Users, Utensils, Upload } from 'lucide-react';
+import { resolveLocationCoords } from '../../utils/geoUtils';
 
 export const SubmitProofModal = ({
   isOpen,
@@ -20,20 +21,35 @@ export const SubmitProofModal = ({
   const handleSubmit = (e) => {
     e.preventDefault();
     setIsSubmitting(true);
-    setTimeout(() => {
+    const finalizeProof = (lat, lng) => {
+      const gpsText =
+        typeof lat === 'number' && typeof lng === 'number'
+          ? `GPS ${lat.toFixed(4)}, ${lng.toFixed(4)}`
+          : 'Verified Shelter Checkpoint';
       const proofPayload = {
         distributionPhoto: photo,
         peopleServed: Number(peopleServed),
         actualMealsDistributed: Number(actualMealsDistributed),
         distributionTime: new Date().toISOString(),
-        distributionLocationCheckpoint: `${donation?.destinationName || 'Designated Shelter'} (GPS 12.9856, 77.6054)`,
+        distributionLocationCheckpoint: `${donation?.destinationName || 'Designated Shelter'} (${gpsText})`,
         notes
       };
 
       onSubmitProof(proofPayload);
       setIsSubmitting(false);
       onClose();
-    }, 600);
+    };
+
+    const [fallbackLat, fallbackLng] = resolveLocationCoords(donation?.destinationName || donation?.pickupAddress || '', null, 2);
+    if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => finalizeProof(pos.coords.latitude, pos.coords.longitude),
+        () => finalizeProof(fallbackLat, fallbackLng),
+        { timeout: 3500, enableHighAccuracy: false }
+      );
+    } else {
+      finalizeProof(fallbackLat, fallbackLng);
+    }
   };
 
   return (

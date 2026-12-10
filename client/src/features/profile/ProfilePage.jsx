@@ -34,6 +34,7 @@ export const ProfilePage = ({
   volunteer,
   isLoggedIn = true,
   donorUser = null,
+  profilePromptMessage = '',
   onToggleAvailability,
   onResetDemo,
   onSwitchRole,
@@ -53,93 +54,161 @@ export const ProfilePage = ({
   const activeDonor = donorUser || storageService.getDonorUser();
   const isDonorLoggedIn = Boolean(activeDonor && activeDonor.name && activeDonor.isLoggedIn !== false);
 
-  // 1. GATE: Unauthenticated Donor
-  if (role === ROLES.DONOR && !isDonorLoggedIn) {
-    return (
-      <div className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column', gap: '16px', textAlign: 'center', padding: '20px 0' }}>
+  const donorProfileCard = (
+    <div
+      key="donor-profile-card"
+      className="as-card"
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '10px',
+        padding: '14px',
+        textAlign: 'left',
+        border: role === ROLES.DONOR ? '1.5px solid #F59E0B' : '1px solid var(--border-default)',
+        background: 'linear-gradient(135deg, #FFFDF8 0%, #FFF8EB 100%)'
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
         <div
           style={{
-            width: '64px',
-            height: '64px',
-            borderRadius: '50%',
-            backgroundColor: 'var(--brand-50)',
-            color: 'var(--brand-600)',
-            display: 'inline-flex',
+            width: '40px',
+            height: '40px',
+            borderRadius: '12px',
+            backgroundColor: '#FEF3C7',
+            color: '#B45309',
+            display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            margin: '0 auto'
+            flexShrink: 0
           }}
         >
-          <HeartHandshake size={32} />
+          <HeartHandshake size={20} />
         </div>
-
-        <div>
-          <h2 style={{ fontSize: '20px', fontWeight: 800 }}>Food Donor (Annadata) Account</h2>
-          <p style={{ fontSize: '13px', color: 'var(--text-secondary)', maxWidth: '300px', margin: '6px auto 0', lineHeight: 1.4 }}>
-            Please sign in to manage your donor profile, edit pickup locations, and track your surplus meal donations.
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <h3 style={{ fontSize: '14.5px', fontWeight: 800, margin: 0, color: 'var(--text-primary)' }}>
+            Food Donor (Annadata)
+          </h3>
+          <p style={{ fontSize: '11px', color: 'var(--text-secondary)', margin: '2px 0 0', lineHeight: 1.35 }}>
+            Hotels, weddings, caterers or households sharing surplus food.
           </p>
-        </div>
-
-        <div className="as-card" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-          <Button
-            variant="primary"
-            size="lg"
-            block
-            icon={LogIn}
-            onClick={() => onOpenDonorLogin && onOpenDonorLogin('Sign in as Food Donor to access your profile and rescue history.')}
-          >
-            Sign In with Phone & Password
-          </Button>
-
-          <Button
-            variant="outline"
-            size="lg"
-            block
-            icon={User}
-            onClick={() => onOpenDonorLogin && onOpenDonorLogin('Create your Food Donor profile.')}
-          >
-            New Donor? Register Here
-          </Button>
         </div>
       </div>
-    );
-  }
 
-  // 2. GATE: Unauthenticated Volunteer
-  if (role === ROLES.VOLUNTEER && !isLoggedIn) {
-    return (
-      <div className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column', gap: '16px', textAlign: 'center', padding: '20px 0' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        <Button
+          variant="primary"
+          size="md"
+          block
+          icon={User}
+          onClick={() => onOpenDonorLogin && onOpenDonorLogin('Create your Food Donor (Annadata) profile to submit food donations.', 'register')}
+        >
+          Create Donor Profile
+        </Button>
+
+        <Button
+          variant="outline"
+          size="md"
+          block
+          icon={LogIn}
+          onClick={() => onOpenDonorLogin && onOpenDonorLogin('Sign in as Food Donor to access your profile and donations.', 'login')}
+        >
+          Sign In as Existing Donor
+        </Button>
+      </div>
+    </div>
+  );
+
+  const rescuerProfileCard = (
+    <div
+      key="rescuer-profile-card"
+      className="as-card"
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '10px',
+        padding: '14px',
+        textAlign: 'left',
+        border: role === ROLES.VOLUNTEER ? '1.5px solid #10B981' : '1px solid var(--border-default)',
+        background: 'linear-gradient(135deg, #F9FEFB 0%, #ECFDF5 100%)'
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
         <div
           style={{
-            width: '64px',
-            height: '64px',
-            borderRadius: '50%',
-            backgroundColor: 'var(--brand-50)',
-            color: 'var(--brand-600)',
-            display: 'inline-flex',
+            width: '40px',
+            height: '40px',
+            borderRadius: '12px',
+            backgroundColor: '#E8F8EE',
+            color: '#059669',
+            display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            margin: '0 auto'
+            flexShrink: 0
           }}
         >
-          <Bike size={32} />
+          <Bike size={20} />
         </div>
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <h3 style={{ fontSize: '14.5px', fontWeight: 800, margin: 0, color: 'var(--text-primary)' }}>
+            Food Rescuer (Annasevak)
+          </h3>
+          <p style={{ fontSize: '11px', color: 'var(--text-secondary)', margin: '2px 0 0', lineHeight: 1.35 }}>
+            Volunteers picking up and delivering rescued meals safely.
+          </p>
+        </div>
+      </div>
 
-        <div>
-          <h2 style={{ fontSize: '20px', fontWeight: 800 }}>Volunteer (Annasevak) Account</h2>
-          <p style={{ fontSize: '13px', color: 'var(--text-secondary)', maxWidth: '300px', margin: '6px auto 0', lineHeight: 1.4 }}>
-            Please sign in to view rescue dispatches, manage your commute corridor route, or edit your volunteer profile.
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        <Button variant="success" size="md" block icon={Bike} onClick={onNavigateRegister}>
+          Register as New Rescuer
+        </Button>
+
+        <Button variant="outline" size="md" block icon={LogIn} onClick={onNavigateLogin}>
+          Sign In with Username & Password
+        </Button>
+      </div>
+    </div>
+  );
+
+  // 1 & 2. GATE: Unauthenticated Guest / Profile Creation (Shows BOTH Donor & Rescuer options)
+  if ((role === ROLES.DONOR && !isDonorLoggedIn) || (role === ROLES.VOLUNTEER && !isLoggedIn)) {
+    const orderedCards =
+      role === ROLES.VOLUNTEER
+        ? [rescuerProfileCard, donorProfileCard]
+        : [donorProfileCard, rescuerProfileCard];
+
+    return (
+      <div className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column', gap: '14px', padding: '6px 0 12px' }}>
+        <div style={{ textAlign: 'center' }}>
+          <h2 style={{ fontSize: '18px', fontWeight: 800, margin: 0 }}>Create or Sign In Profile</h2>
+          <p style={{ fontSize: '11.5px', color: 'var(--text-secondary)', margin: '4px auto 0', maxWidth: '310px', lineHeight: 1.4 }}>
+            Choose whether you want to join AnnaSetu as a Food Donor or a Food Rescuer.
           </p>
         </div>
 
-        <div className="as-card" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-          <Button variant="primary" size="lg" block icon={LogIn} onClick={onNavigateLogin}>
-            Sign In with Username & Password
-          </Button>
+        {profilePromptMessage && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: '8px',
+              padding: '10px 12px',
+              borderRadius: 'var(--radius-md)',
+              backgroundColor: '#FEF3C7',
+              border: '1px solid #FDE68A',
+              color: '#92400E',
+              fontSize: '11.5px',
+              fontWeight: 600,
+              lineHeight: 1.4
+            }}
+          >
+            <AlertCircle size={15} style={{ flexShrink: 0, marginTop: '1px' }} />
+            <span>{profilePromptMessage}</span>
+          </div>
+        )}
 
-          <Button variant="outline" size="lg" block icon={Bike} onClick={onNavigateRegister}>
-            New Volunteer? Register Here
-          </Button>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          {orderedCards}
         </div>
       </div>
     );
@@ -277,7 +346,7 @@ export const ProfilePage = ({
               <MapPin size={14} style={{ color: 'var(--brand-500)', flexShrink: 0, marginTop: '2px' }} />
               <div>
                 <strong style={{ color: 'var(--text-primary)' }}>Default Pickup Address: </strong>
-                <span>{activeDonor?.address || '80 Feet Road, Indiranagar, Bengaluru'}</span>
+                <span>{activeDonor?.address || 'Not set'}</span>
                 {activeDonor?.landmark && <span> ({activeDonor.landmark})</span>}
               </div>
             </div>
@@ -349,7 +418,7 @@ export const ProfilePage = ({
                 Preferable Delivery Corridor:
               </span>
               <p style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)', marginTop: '2px' }}>
-                {volunteer?.preferableRoute || 'Indiranagar ➔ Domlur ➔ Koramangala ➔ Silk Board'}
+                {volunteer?.preferableRoute || 'Not selected'}
               </p>
               <span style={{ fontSize: '10.5px', color: 'var(--brand-700)', marginTop: '3px', display: 'block' }}>
                 ✓ Surplus food pickups along this path are alerted to you instantly.

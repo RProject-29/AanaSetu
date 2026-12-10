@@ -11,8 +11,12 @@ import {
   Compass,
   CheckCircle2,
   Zap,
-  Phone
+  Phone,
+  Globe
 } from 'lucide-react';
+import { LeafletMapCanvas } from '../../components/map/LeafletMapCanvas';
+import { resolveLocationCoords } from '../../utils/geoUtils';
+import { storageService } from '../../services/storageService';
 
 export const AreaDispatchMap = ({
   donation,
@@ -22,6 +26,7 @@ export const AreaDispatchMap = ({
   onSelectVolunteer
 }) => {
   const [hoveredEntity, setHoveredEntity] = useState(null);
+  const [mapEngine, setMapEngine] = useState('OSM'); // 'OSM' | 'RADAR'
 
   if (!donation) return null;
 
@@ -81,6 +86,73 @@ export const AreaDispatchMap = ({
 
   const selectedVol = volunteerNodes.find(v => v.isSelected) || volunteerNodes[0];
 
+  const liveLocations = storageService.getLiveVolunteerLocations();
+  const [pickupLat, pickupLng] = resolveLocationCoords(donation.pickupAddress, donation.pickupCoordinates, 1);
+  const [destLat, destLng] = resolveLocationCoords(destination?.address || destination?.name || 'Maharashtra', null, 2);
+
+  const osmMarkers = [
+    {
+      id: 'pickup',
+      lat: pickupLat,
+      lng: pickupLng,
+      color: '#f59e0b',
+      symbol: '🍱',
+      size: 30,
+      label: `Pickup #${pickupNode.ref}`,
+      sublabel: `${pickupNode.meals} meals • ${pickupNode.name}`
+    },
+    {
+      id: 'dest',
+      lat: destLat,
+      lng: destLng,
+      color: '#10b981',
+      symbol: '🏠',
+      size: 28,
+      label: destNode.name,
+      sublabel: `Shelter capacity: ${destNode.capacity} meals`
+    }
+  ];
+
+  const osmPolylines = [];
+  volunteerNodes.forEach((vol, idx) => {
+    const live = liveLocations[vol.id];
+    const [vLat, vLng] = live
+      ? [live.lat, live.lng]
+      : resolveLocationCoords(vol.corridor || 'Maharashtra', null, idx + 4);
+
+    osmMarkers.push({
+      id: vol.id,
+      lat: vLat,
+      lng: vLng,
+      color: vol.isSelected ? '#38bdf8' : vol.isOnline ? '#22c55e' : '#64748b',
+      symbol: vol.isTwoWheeler ? '🏍' : '🚐',
+      size: vol.isSelected ? 32 : 26,
+      selected: vol.isSelected,
+      pulse: vol.isSelected,
+      label: `${vol.name} (${vol.distKm} km)`,
+      sublabel: `${vol.transportType} • ~${vol.etaMins}m ETA`,
+      onClick: () => onSelectVolunteer && onSelectVolunteer(vol.id)
+    });
+
+    if (vol.isSelected) {
+      osmPolylines.push(
+        {
+          positions: [[vLat, vLng], [pickupLat, pickupLng]],
+          color: '#38bdf8',
+          weight: 3.5,
+          dashed: true,
+          tooltip: `${vol.name} ➔ Pickup`
+        },
+        {
+          positions: [[pickupLat, pickupLng], [destLat, destLng]],
+          color: '#10b981',
+          weight: 4,
+          tooltip: `Pickup ➔ ${destNode.name}`
+        }
+      );
+    }
+  });
+
   return (
     <div
       style={{
@@ -116,16 +188,58 @@ export const AreaDispatchMap = ({
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '10.5px' }}>
           <span style={{ color: '#94a3b8', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
             <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#22c55e' }} className="animate-pulse" />
-            {volunteerNodes.filter(v => v.isOnline).length} Active Couriers in Area
+            {volunteerNodes.filter(v => v.isOnline).length} Active Couriers
           </span>
-          <span style={{ color: '#38bdf8', fontWeight: 600 }}>
-            Click courier pin to select
-          </span>
+          <div style={{ display: 'inline-flex', backgroundColor: '#1e293b', borderRadius: '4px', padding: '2px' }}>
+            <button
+              type="button"
+              onClick={() => setMapEngine('OSM')}
+              style={{
+                fontSize: '10px',
+                fontWeight: 700,
+                padding: '2px 7px',
+                borderRadius: '3px',
+                border: 'none',
+                cursor: 'pointer',
+                backgroundColor: mapEngine === 'OSM' ? '#38bdf8' : 'transparent',
+                color: mapEngine === 'OSM' ? '#0b1120' : '#94a3b8',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '3px'
+              }}
+            >
+              <Globe size={10} /> Map
+            </button>
+            <button
+              type="button"
+              onClick={() => setMapEngine('RADAR')}
+              style={{
+                fontSize: '10px',
+                fontWeight: 700,
+                padding: '2px 7px',
+                borderRadius: '3px',
+                border: 'none',
+                cursor: 'pointer',
+                backgroundColor: mapEngine === 'RADAR' ? '#38bdf8' : 'transparent',
+                color: mapEngine === 'RADAR' ? '#0b1120' : '#94a3b8'
+              }}
+            >
+              Radar
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* SVG Canvas Map */}
-      <div style={{ position: 'relative', width: '100%', height: '210px', backgroundColor: '#090d1a' }}>
+      {/* Live Map / SVG Canvas */}
+      <div style={{ position: 'relative', width: '100%', height: mapEngine === 'OSM' ? '230px' : '210px', backgroundColor: '#090d1a' }}>
+        {mapEngine === 'OSM' ? (
+          <LeafletMapCanvas
+            darkTheme
+            height="230px"
+            markers={osmMarkers}
+            polylines={osmPolylines}
+          />
+        ) : (
         <svg
           viewBox="0 0 700 260"
           style={{ width: '100%', height: '100%', display: 'block', userSelect: 'none' }}
@@ -258,6 +372,7 @@ export const AreaDispatchMap = ({
             );
           })}
         </svg>
+        )}
 
         {/* Floating Proximity Inspector Tag on bottom of map */}
         {selectedVol && (

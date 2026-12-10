@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { Camera, Upload, CheckCircle2, RotateCw, Image as ImageIcon, Video, X } from 'lucide-react';
 import { Button } from './Button';
+import { compressImageFile } from '../../utils/imageCompressor';
 
 // Safe SVG fallback data-URI in case an external image fails to load
 const FALLBACK_SVG = 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400" viewBox="0 0 600 400"><rect width="600" height="400" fill="%230f172a"/><circle cx="300" cy="180" r="60" fill="%23334155"/><path d="M220 320 Q300 240 380 320" fill="%231e293b" stroke="%2338bdf8" stroke-width="4"/><text x="50%" y="280" font-family="sans-serif" font-size="18" font-weight="bold" fill="%2394a3b8" text-anchor="middle">AnnaSetu Photo Verification Checkpoint</text></svg>';
@@ -31,44 +32,17 @@ export const PhotoCaptureInput = ({
   }, [value]);
 
   // Compress & normalize client-side image files
-  const processImageFile = (file) => {
+  const processImageFile = async (file) => {
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        const MAX_WIDTH = 900;
-        const MAX_HEIGHT = 700;
-        let width = img.width;
-        let height = img.height;
-
-        if (width > height) {
-          if (width > MAX_WIDTH) {
-            height = Math.round((height * MAX_WIDTH) / width);
-            width = MAX_WIDTH;
-          }
-        } else {
-          if (height > MAX_HEIGHT) {
-            width = Math.round((width * MAX_HEIGHT) / height);
-            height = MAX_HEIGHT;
-          }
-        }
-
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, width, height);
-        const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.82);
-
-        setImgSrc(compressedDataUrl);
-        if (onChange) {
-          onChange(compressedDataUrl);
-        }
-      };
-      img.src = e.target.result;
-    };
-    reader.readAsDataURL(file);
+    try {
+      const compressedDataUrl = await compressImageFile(file);
+      setImgSrc(compressedDataUrl);
+      if (onChange) {
+        onChange(compressedDataUrl);
+      }
+    } catch (err) {
+      console.warn('Image compression fallback:', err.message);
+    }
   };
 
   const handleFileInputChange = (e) => {

@@ -10,6 +10,10 @@ const TimelineEntrySchema = new mongoose.Schema({
 const ProofDetailsSchema = new mongoose.Schema({
   distributionPhoto: { type: String },
   peopleFedEstimate: { type: Number },
+  peopleServed: { type: Number },
+  actualMealsDistributed: { type: Number },
+  distributionTime: { type: Date },
+  distributionLocationCheckpoint: { type: String },
   cleanlinessRating: { type: String },
   notes: { type: String },
   submittedAt: { type: Date }
@@ -17,13 +21,17 @@ const ProofDetailsSchema = new mongoose.Schema({
 
 const DonationSchema = new mongoose.Schema(
   {
+    id: { type: String, index: true },
     publicReference: { type: String, required: true, unique: true },
     foodDescription: { type: String, required: true },
     foodType: { type: String, default: 'Cooked Meal' },
     eventType: { type: String },
     quantityMeals: { type: Number, required: true },
     makingTime: { type: String },
+    preparedAtHoursAgo: { type: Number },
+    freshnessLevel: { type: String },
     freshnessHours: { type: Number },
+    safeHoursRemaining: { type: Number },
     safeConsumptionDeadline: { type: Date, required: true },
     pickupAddress: { type: String, required: true },
     pickupLandmark: { type: String },
@@ -35,7 +43,17 @@ const DonationSchema = new mongoose.Schema(
     donorPhone: { type: String, required: true },
     donorOrg: { type: String },
     donorLiveLocation: { type: String },
+    handlingNotes: { type: String },
     foodPhoto: { type: String },
+    foodPhotos: [{ type: String }],
+    pickupPhoto: { type: String },
+    pickedUpAt: { type: Date },
+    isRealUserReport: { type: Boolean, default: false },
+    isUserCreated: { type: Boolean, default: false },
+    matchedVolunteerIds: [{ type: String }],
+    declinedByVolunteerIds: [{ type: String }],
+    reroutedVia: { type: String },
+    reroutedAt: { type: Date },
     
     // Status & Life cycle
     status: {

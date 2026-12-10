@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Modal } from '../../components/common/Modal';
 import { Button } from '../../components/common/Button';
 import { storageService } from '../../services/storageService';
@@ -21,24 +21,32 @@ export const DonorLoginModal = ({
   isOpen,
   onClose,
   onLoginSuccess,
-  initialMessage = ''
+  initialMessage = '',
+  defaultTab = 'login'
 }) => {
-  const [tab, setTab] = useState('login'); // 'login' | 'register'
+  const [tab, setTab] = useState(defaultTab); // 'login' | 'register'
+
+  useEffect(() => {
+    if (isOpen) {
+      setTab(defaultTab || 'login');
+      setError('');
+    }
+  }, [isOpen, defaultTab]);
 
   // Login form state
-  const [loginIdentifier, setLoginIdentifier] = useState('rohit.sharma@banquet.com');
-  const [loginPassword, setLoginPassword] = useState('rohit123');
+  const [loginIdentifier, setLoginIdentifier] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
 
   // Register form state
   const [regData, setRegData] = useState({
-    name: 'Rohit Sharma',
-    org: 'Grand Celebrations Banquet Hall',
-    phone: '+91 98765 43210',
-    email: 'rohit.sharma@banquet.com',
-    address: '80 Feet Road, Indiranagar, Bengaluru',
-    landmark: 'Opposite BDA Complex Gate 1',
-    password: 'rohit123',
-    confirmPassword: 'rohit123'
+    name: '',
+    org: '',
+    phone: '',
+    email: '',
+    address: '',
+    landmark: '',
+    password: '',
+    confirmPassword: ''
   });
 
   const [error, setError] = useState('');
@@ -46,24 +54,25 @@ export const DonorLoginModal = ({
 
   if (!isOpen) return null;
 
-  const handleLoginSubmit = (e) => {
+  const handleLoginSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setLoading(true);
 
-    setTimeout(() => {
-      const res = storageService.loginDonor(loginIdentifier, loginPassword);
-      setLoading(false);
+    try {
+      const res = await storageService.loginDonor(loginIdentifier, loginPassword);
       if (res.success) {
         if (onLoginSuccess) onLoginSuccess(res.donor);
         onClose();
       } else {
         setError(res.error || 'Invalid donor phone/email or password.');
       }
-    }, 300);
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const handleRegisterSubmit = (e) => {
+  const handleRegisterSubmit = async (e) => {
     e.preventDefault();
     if (!regData.name.trim()) {
       setError('Please provide your full donor name.');
@@ -81,16 +90,17 @@ export const DonorLoginModal = ({
     setError('');
     setLoading(true);
 
-    setTimeout(() => {
-      const res = storageService.registerDonor(regData);
-      setLoading(false);
+    try {
+      const res = await storageService.registerDonor(regData);
       if (res.success) {
         if (onLoginSuccess) onLoginSuccess(res.donor);
         onClose();
       } else {
         setError(res.error || 'Unable to register donor.');
       }
-    }, 400);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleQuickDemoFill = (ident, pass) => {
@@ -233,47 +243,6 @@ export const DonorLoginModal = ({
                   placeholder="Enter password"
                   style={{ paddingLeft: '30px', padding: '7px 8px 7px 30px', fontSize: '12px', width: '100%', boxSizing: 'border-box' }}
                 />
-              </div>
-            </div>
-
-            {/* Quick Demo Pre-fills */}
-            <div style={{ marginTop: '2px' }}>
-              <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-tertiary)', marginBottom: '4px' }}>
-                QUICK SIGN IN TEST ACCOUNTS:
-              </div>
-              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  onClick={() => handleQuickDemoFill('rohit.sharma@banquet.com', 'rohit123')}
-                  style={{
-                    fontSize: '10.5px',
-                    padding: '3px 8px',
-                    backgroundColor: '#FFFBEB',
-                    border: '1px solid #FDE68A',
-                    color: '#92400E',
-                    borderRadius: 'var(--radius-sm)',
-                    cursor: 'pointer',
-                    fontWeight: 600
-                  }}
-                >
-                  ⚡ Rohit Sharma (rohit123)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleQuickDemoFill('priya.verma@kaveri.com', 'priya123')}
-                  style={{
-                    fontSize: '10.5px',
-                    padding: '3px 8px',
-                    backgroundColor: '#ECFDF5',
-                    border: '1px solid #A7F3D0',
-                    color: '#065F46',
-                    borderRadius: 'var(--radius-sm)',
-                    cursor: 'pointer',
-                    fontWeight: 600
-                  }}
-                >
-                  ⚡ Priya Verma (priya123)
-                </button>
               </div>
             </div>
 

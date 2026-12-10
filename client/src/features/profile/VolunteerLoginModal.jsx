@@ -18,28 +18,29 @@ export const VolunteerLoginModal = ({
   onLoginSuccess,
   onNavigateRegister
 }) => {
-  const [username, setUsername] = useState('aarav');
-  const [password, setPassword] = useState('aarav123');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setLoading(true);
 
-    setTimeout(() => {
-      const res = storageService.loginVolunteer(username, password);
-      setLoading(false);
+    try {
+      const res = await storageService.loginVolunteer(username, password);
       if (res.success) {
         if (onLoginSuccess) onLoginSuccess(res.volunteer);
         onClose();
       } else {
         setError(res.error || 'Invalid credentials');
       }
-    }, 400);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleQuickDemoFill = (u, p) => {
@@ -137,62 +138,6 @@ export const VolunteerLoginModal = ({
             Sign In to Profile
           </Button>
         </form>
-
-        {/* Quick Demo Selector for seamless pairing */}
-        <div
-          style={{
-            padding: '12px',
-            backgroundColor: 'var(--bg-surface-elevated)',
-            border: '1px dashed var(--border-default)',
-            borderRadius: 'var(--radius-md)',
-            fontSize: '12px'
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 700, color: 'var(--brand-600)', marginBottom: '8px' }}>
-            <UserCheck size={14} />
-            <span>Quick Test Volunteer Accounts:</span>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <button
-              type="button"
-              onClick={() => handleQuickDemoFill('aarav', 'aarav123')}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '6px 10px',
-                borderRadius: 'var(--radius-sm)',
-                backgroundColor: 'var(--bg-surface)',
-                border: '1px solid var(--border-default)',
-                fontSize: '11.5px',
-                cursor: 'pointer',
-                textAlign: 'left'
-              }}
-            >
-              <span><strong>Aarav Patel</strong> (Verified, 18 rescues)</span>
-              <span style={{ color: 'var(--brand-600)', fontWeight: 600 }}>aarav / aarav123</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleQuickDemoFill('priya', 'priya123')}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '6px 10px',
-                borderRadius: 'var(--radius-sm)',
-                backgroundColor: 'var(--bg-surface)',
-                border: '1px solid var(--border-default)',
-                fontSize: '11.5px',
-                cursor: 'pointer',
-                textAlign: 'left'
-              }}
-            >
-              <span><strong>Priya Nair</strong> (Pending KYC)</span>
-              <span style={{ color: 'var(--brand-600)', fontWeight: 600 }}>priya / priya123</span>
-            </button>
-          </div>
-        </div>
 
         {/* Switch to Register */}
         <div style={{ textAlign: 'center', borderTop: '1px solid var(--border-subtle)', paddingTop: '12px' }}>

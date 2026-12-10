@@ -18,7 +18,8 @@ export const VolunteerVerificationModal = ({
   onClose,
   volunteer,
   onApprove,
-  onReject
+  onReject,
+  onSuspend
 }) => {
   const [adminNotes, setAdminNotes] = useState('Identity verified against government database. Transport confirmed.');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -37,6 +38,13 @@ export const VolunteerVerificationModal = ({
   const handleReject = () => {
     onReject(volunteer.id, adminNotes || 'Document illegible or failed background criteria.');
     onClose();
+  };
+
+  const handleSuspend = () => {
+    if (onSuspend) {
+      onSuspend(volunteer.id, adminNotes || 'Temporarily suspended by Admin Operations Command.');
+      onClose();
+    }
   };
 
   return (
@@ -129,14 +137,25 @@ export const VolunteerVerificationModal = ({
 
         {/* Actions */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginTop: '10px' }}>
-          <Button
-            variant="outline"
-            icon={XCircle}
-            onClick={handleReject}
-            style={{ color: 'var(--status-danger-text)' }}
-          >
-            Reject Application
-          </Button>
+          {volunteer.status === VOLUNTEER_STATUS.VERIFIED_ACTIVE && onSuspend ? (
+            <Button
+              variant="outline"
+              icon={XCircle}
+              onClick={handleSuspend}
+              style={{ color: '#fbbf24', borderColor: 'rgba(245, 158, 11, 0.45)' }}
+            >
+              Suspend Account
+            </Button>
+          ) : (
+            <Button
+              variant="outline"
+              icon={XCircle}
+              onClick={handleReject}
+              style={{ color: 'var(--status-danger-text)' }}
+            >
+              Reject Application
+            </Button>
+          )}
 
           <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
             <Button variant="outline" onClick={onClose}>
@@ -148,7 +167,11 @@ export const VolunteerVerificationModal = ({
               loading={isSubmitting}
               onClick={handleApprove}
             >
-              Verify & Activate Volunteer
+              {volunteer.status === VOLUNTEER_STATUS.VERIFIED_ACTIVE
+                ? 'Keep Active & Save Notes'
+                : volunteer.status === VOLUNTEER_STATUS.SUSPENDED || volunteer.status === VOLUNTEER_STATUS.REJECTED
+                ? 'Reactivate Volunteer'
+                : 'Verify & Activate Volunteer'}
             </Button>
           </div>
         </div>

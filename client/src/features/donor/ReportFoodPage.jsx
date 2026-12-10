@@ -14,11 +14,16 @@ import {
   ShieldCheck,
   Building,
   User,
+  Phone,
   X,
   AlertCircle,
   Navigation
 } from 'lucide-react';
 import { storageService } from '../../services/storageService';
+import { apiService } from '../../services/apiService';
+import { mapService } from '../../services/mapService';
+import { MAHARASHTRA_CITIES } from '../../constants/maharashtraCities';
+import { compressImageFile } from '../../utils/imageCompressor';
 
 const EVENT_TYPES = [
   'Wedding Reception',
@@ -45,78 +50,157 @@ const FRESHNESS_OPTIONS = [
   { id: 'Fresh Room Temp', label: 'Fresh Room Temp', desc: 'Within safe open window' }
 ];
 
-export const ReportFoodPage = ({ onBack, onSubmitSuccess, onTrackDonation, onNavigateHistory }) => {
+export const ReportFoodPage = ({ onBack, onSubmitSuccess, onRequireAuth, onTrackDonation, onNavigateHistory }) => {
   const currentDonor = storageService.getDonorUser();
 
-  // Form State with all 9 required fields
+  // Form State initialized from logged-in donor profile (no dummy data)
   const [formData, setFormData] = useState({
-    donorName: currentDonor?.name || 'Rohit Sharma',
-    donorOrg: currentDonor?.org || 'Grand Celebrations Banquet Hall',
-    pickupAddress: '80 Feet Road, Indiranagar, Bengaluru',
-    pickupLandmark: 'Opposite BDA Complex Gate 1',
-    foodName: 'Veg Dum Biryani, Mixed Veg Curry, 150 Fresh Rotis, Gulab Jamun',
+    donorName: currentDonor?.name || '',
+    donorPhone: currentDonor?.phone || '',
+    donorOrg: currentDonor?.org || '',
+    pickupAddress: currentDonor?.address || '',
+    pickupLandmark: currentDonor?.landmark || '',
+    foodName: '',
     foodType: 'Pure Veg',
     eventType: 'Wedding Reception',
-    quantityMeals: 140,
+    quantityMeals: '',
     preparedAtHoursAgo: 1, // Making time
     freshnessLevel: '100% Hot & Steaming', // How much it may be fresh
     safeHoursRemaining: 4, // Freshness safe window
-    handlingNotes: 'Packed in clean stainless steel catering containers. Bring crates or buckets for easy transfer.',
-    foodPhoto: SAMPLE_FOOD_PHOTOS[0]
+    handlingNotes: '',
+    foodPhoto: '',
+    foodPhotos: [],
+    pickupCoordinates: null
   });
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const [authNeeded, setAuthNeeded] = useState(false);
   const [submittedDonation, setSubmittedDonation] = useState(null);
   const [isLiveCameraActive, setIsLiveCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState('');
   const [isLocating, setIsLocating] = useState(false);
+  const [isPinningManual, setIsPinningManual] = useState(false);
   const [liveLocationAttached, setLiveLocationAttached] = useState(false);
+  const [locationError, setLocationError] = useState('');
+  const [pickupCity, setPickupCity] = useState(currentDonor?.city || '');
   const [isManualTime, setIsManualTime] = useState(false);
   const [manualTimeStr, setManualTimeStr] = useState('');
 
-  // File and Camera Input Refs
+  // File, Location and Camera Input Refs
   const fileUploadRef = useRef(null);
   const fileCameraRef = useRef(null);
+  const pickupAddressRef = useRef(null);
   const videoRef = useRef(null);
   const streamRef = useRef(null);
 
-  // Live Location Detection
+  // Live Location Detection with Reverse Geocoding (real device GPS only — never fake another city)
   const handleDetectLiveLocation = () => {
+    setLocationError('');
+    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+      setIsLocating(false);
+      setLiveLocationAttached(false);
+      setLocationError('Live GPS is unavailable on this browser. Please choose your city and type the pickup address manually below.');
+      return;
+    }
+
     setIsLocating(true);
-    if ('geolocation' in navigator) {
-      navigator.geolocation.getCurrentPosition(
-        (position) => {
-          const lat = position.coords.latitude.toFixed(4);
-          const lng = position.coords.longitude.toFixed(4);
-          setFormData(prev => ({
-            ...prev,
-            pickupAddress: `Live GPS Location (${lat}° N, ${lng}° E), 80 Feet Road, Bengaluru`,
-            pickupLandmark: `Shared via Real-time GPS Pin (Accurate to within ${Math.round(position.coords.accuracy || 15)}m)`
-          }));
-          setIsLocating(false);
-          setLiveLocationAttached(true);
-        },
-        () => {
-          // Regional high-accuracy fallback
-          setFormData(prev => ({
-            ...prev,
-            pickupAddress: `80 Feet Road, Indiranagar, Bengaluru (Live GPS: 12.9716° N, 77.5946° E)`,
-            pickupLandmark: `Near BDA Complex Gate 1 (Live GPS Pin Attached)`
-          }));
-          setIsLocating(false);
-          setLiveLocationAttached(true);
-        },
-        { timeout: 5000, enableHighAccuracy: true }
-      );
-    } else {
+    const applyCoords = async (rawLat, rawLng, accuracy = 15) => {
+      const lat = Number(rawLat);
+      const lng = Number(rawLng);
+      let resolvedAddress = `Live GPS Location (${lat.toFixed(4)}° N, ${lng.toFixed(4)}° E)`;
+      try {
+        const rev = await apiService.reverseGeocode(lat, lng);
+        if (rev?.displayName) {
+          resolvedAddress = rev.displayName;
+        }
+      } catch {
+        // Keep coordinate string when offline
+      }
       setFormData(prev => ({
         ...prev,
-        pickupAddress: `80 Feet Road, Indiranagar, Bengaluru (Live GPS: 12.9716° N, 77.5946° E)`,
-        pickupLandmark: `Near BDA Complex Gate 1 (Live GPS Pin Attached)`
+        pickupAddress: resolvedAddress,
+        pickupLandmark:
+          !prev.pickupLandmark || prev.pickupLandmark.startsWith('Shared via Real-time GPS Pin')
+            ? `Shared via Real-time GPS Pin (Accurate to within ${Math.round(accuracy || 15)}m)`
+            : prev.pickupLandmark,
+        pickupCoordinates: { lat, lng }
       }));
       setIsLocating(false);
       setLiveLocationAttached(true);
+    };
+
+    const handleGpsFailure = (err) => {
+      setIsLocating(false);
+      setLiveLocationAttached(false);
+      if (err?.code === 1) {
+        setLocationError('Location permission was denied. Allow browser location OR enter your pickup address manually below.');
+      } else {
+        setLocationError('Could not detect accurate live GPS signal right now. Please select your city and enter the pickup address manually below.');
+      }
+    };
+
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        applyCoords(position.coords.latitude, position.coords.longitude, position.coords.accuracy);
+      },
+      (err) => {
+        if (err?.code === 2 || err?.code === 3) {
+          // Retry once with Wi-Fi / network positioning for desktop/indoor browsers
+          navigator.geolocation.getCurrentPosition(
+            (position) => {
+              applyCoords(position.coords.latitude, position.coords.longitude, position.coords.accuracy);
+            },
+            handleGpsFailure,
+            { timeout: 6000, enableHighAccuracy: false, maximumAge: 60000 }
+          );
+        } else {
+          handleGpsFailure(err);
+        }
+      },
+      { timeout: 8000, enableHighAccuracy: true, maximumAge: 30000 }
+    );
+  };
+
+  // Resolve and lock map pin for manually entered street/city address
+  const handlePinManualAddress = async (cityOverride) => {
+    const cityVal = cityOverride !== undefined ? cityOverride : pickupCity;
+    const rawAddr = (formData.pickupAddress || '').trim();
+    const query = rawAddr
+      ? cityVal && !rawAddr.toLowerCase().includes(cityVal.toLowerCase())
+        ? `${rawAddr}, ${cityVal}, Maharashtra`
+        : rawAddr
+      : cityVal
+        ? `${cityVal}, Maharashtra`
+        : '';
+
+    if (!query) {
+      setLocationError('Type a street/area or choose a city first so volunteers can locate the pickup point.');
+      return;
     }
+
+    setLocationError('');
+    setIsPinningManual(true);
+    try {
+      const [lat, lng] = await mapService.resolveAddressCoords(query, null, 1);
+      setFormData(prev => ({
+        ...prev,
+        pickupAddress: prev.pickupAddress?.trim() || `${cityVal}, Maharashtra`,
+        pickupCoordinates: { lat, lng }
+      }));
+      setLiveLocationAttached(false);
+    } finally {
+      setIsPinningManual(false);
+    }
+  };
+
+  const handleEnableManualEntry = () => {
+    setLocationError('');
+    setLiveLocationAttached(false);
+    setFormData(prev => ({ ...prev, pickupCoordinates: null }));
+    setTimeout(() => {
+      pickupAddressRef.current?.focus();
+    }, 30);
   };
 
   // Manual Time Input Handler
@@ -146,16 +230,57 @@ export const ReportFoodPage = ({ onBack, onSubmitSuccess, onTrackDonation, onNav
 
   const { prepDate, deadlineDate } = calculateDeadlines();
 
-  // Handle Image File Selection (Upload)
-  const handleImageFileChange = (e) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        setFormData(prev => ({ ...prev, foodPhoto: event.target.result }));
+  const appendPhotos = (newUrls = []) => {
+    setFormData(prev => {
+      const existing = Array.isArray(prev.foodPhotos) ? prev.foodPhotos : (prev.foodPhoto ? [prev.foodPhoto] : []);
+      const combined = [...existing];
+      for (const u of newUrls) {
+        if (u && !combined.includes(u) && combined.length < 4) {
+          combined.push(u);
+        }
+      }
+      return {
+        ...prev,
+        foodPhotos: combined,
+        foodPhoto: combined[0] || ''
       };
-      reader.readAsDataURL(file);
+    });
+  };
+
+  const removePhotoAt = (idx) => {
+    setFormData(prev => {
+      const existing = Array.isArray(prev.foodPhotos) ? prev.foodPhotos : [];
+      const next = existing.filter((_, i) => i !== idx);
+      return {
+        ...prev,
+        foodPhotos: next,
+        foodPhoto: next[0] || ''
+      };
+    });
+  };
+
+  // Handle Multi-Image File Selection (Upload up to 4 photos) with compression
+  const handleImageFileChange = async (e) => {
+    const files = Array.from(e.target.files || []).slice(0, 4);
+    if (files.length === 0) return;
+
+    const encoded = [];
+    for (const file of files) {
+      try {
+        const compressedDataUrl = await compressImageFile(file);
+        encoded.push(compressedDataUrl);
+      } catch {
+        const fallbackUrl = await new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onload = (ev) => resolve(ev.target?.result || '');
+          reader.onerror = () => resolve('');
+          reader.readAsDataURL(file);
+        });
+        if (fallbackUrl) encoded.push(fallbackUrl);
+      }
     }
+    appendPhotos(encoded);
+    e.target.value = '';
   };
 
   // Launch Live Camera Stream (fallback for web browsers)
@@ -188,8 +313,8 @@ export const ReportFoodPage = ({ onBack, onSubmitSuccess, onTrackDonation, onNav
     canvas.height = videoRef.current.videoHeight || 480;
     const ctx = canvas.getContext('2d');
     ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
-    const photoUrl = canvas.toDataURL('image/jpeg', 0.85);
-    setFormData(prev => ({ ...prev, foodPhoto: photoUrl }));
+    const photoUrl = canvas.toDataURL('image/jpeg', 0.72);
+    appendPhotos([photoUrl]);
     stopLiveWebcam();
   };
 
@@ -203,35 +328,59 @@ export const ReportFoodPage = ({ onBack, onSubmitSuccess, onTrackDonation, onNav
   };
 
   // Handle Form Submit
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e?.preventDefault();
+    setSubmitError('');
+    setAuthNeeded(false);
     setIsSubmitting(true);
 
-    setTimeout(() => {
-      const newDonationRecord = {
-        donorName: formData.donorName,
-        donorOrg: formData.donorOrg,
-        pickupAddress: formData.pickupAddress,
-        pickupLandmark: formData.pickupLandmark,
-        foodDescription: formData.foodName,
-        foodType: formData.foodType,
-        eventType: formData.eventType,
-        quantityMeals: Number(formData.quantityMeals) || 100,
-        preparedAt: prepDate.toISOString(),
-        safeConsumptionDeadline: deadlineDate.toISOString(),
-        freshnessLevel: formData.freshnessLevel,
-        handlingNotes: formData.handlingNotes,
-        foodPhoto: formData.foodPhoto || SAMPLE_FOOD_PHOTOS[0]
-      };
+    const normalizedAddress =
+      pickupCity &&
+        formData.pickupAddress &&
+        !formData.pickupAddress.toLowerCase().includes(pickupCity.toLowerCase())
+        ? `${formData.pickupAddress.trim()}, ${pickupCity}`
+        : formData.pickupAddress.trim();
 
-      setIsSubmitting(false);
-      setSubmittedDonation(newDonationRecord);
+    let coords = formData.pickupCoordinates;
+    if (!coords && normalizedAddress) {
+      const [lat, lng] = await mapService.resolveAddressCoords(normalizedAddress, null, 1);
+      coords = { lat, lng };
+    }
 
-      // Notify parent to store in state
-      if (onSubmitSuccess) {
-        onSubmitSuccess(newDonationRecord);
-      }
-    }, 600);
+    const photosList = Array.isArray(formData.foodPhotos) && formData.foodPhotos.length > 0
+      ? formData.foodPhotos.slice(0, 4)
+      : [formData.foodPhoto || SAMPLE_FOOD_PHOTOS[0]];
+
+    const newDonationRecord = {
+      donorName: formData.donorName,
+      donorPhone: formData.donorPhone || currentDonor?.phone || '',
+      donorOrg: formData.donorOrg,
+      pickupAddress: normalizedAddress || formData.pickupAddress,
+      pickupLandmark: formData.pickupLandmark,
+      pickupCoordinates: coords,
+      donorLiveLocation: coords ? `${coords.lat.toFixed(4)}° N, ${coords.lng.toFixed(4)}° E` : '',
+      foodDescription: formData.foodName,
+      foodType: formData.foodType,
+      eventType: formData.eventType,
+      quantityMeals: Number(formData.quantityMeals) || 100,
+      preparedAt: prepDate.toISOString(),
+      safeConsumptionDeadline: deadlineDate.toISOString(),
+      freshnessLevel: formData.freshnessLevel,
+      handlingNotes: formData.handlingNotes,
+      foodPhoto: photosList[0],
+      foodPhotos: photosList
+    };
+
+    const result = onSubmitSuccess ? await onSubmitSuccess(newDonationRecord) : { ok: true, donation: newDonationRecord };
+    setIsSubmitting(false);
+
+    if (result && result.ok === false) {
+      setAuthNeeded(Boolean(result.authRequired));
+      setSubmitError(result.error || 'Could not upload food donation to Admin server.');
+      return;
+    }
+
+    setSubmittedDonation(result?.donation || result || newDonationRecord);
   };
 
   // =========================================================================
@@ -455,12 +604,12 @@ export const ReportFoodPage = ({ onBack, onSubmitSuccess, onTrackDonation, onNav
         }}
       >
         {/* =================================================================
-            1. Donor Name & Organization
+            1. Donor Name, Phone & Organization
             ================================================================= */}
         <div className="as-card" style={{ padding: '14px', backgroundColor: '#FFFFFF', width: '100%', maxWidth: '100%', boxSizing: 'border-box', overflow: 'hidden' }}>
           <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 700, marginBottom: '8px' }}>
             <User size={15} style={{ color: 'var(--brand-600)' }} />
-            <span>Donor Full Name & Organization *</span>
+            <span>Donor Full Name, Contact & Organization *</span>
           </label>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%' }}>
             <input
@@ -468,21 +617,31 @@ export const ReportFoodPage = ({ onBack, onSubmitSuccess, onTrackDonation, onNav
               required
               value={formData.donorName}
               onChange={(e) => setFormData({ ...formData, donorName: e.target.value })}
-              placeholder="Your Name (e.g. Rajesh Sharma)"
+              placeholder="Your Name (e.g. Rohit Patil)"
               style={{ fontSize: '14px', width: '100%', boxSizing: 'border-box' }}
             />
+            <div style={{ position: 'relative', width: '100%' }}>
+              <input
+                type="tel"
+                required
+                value={formData.donorPhone}
+                onChange={(e) => setFormData({ ...formData, donorPhone: e.target.value })}
+                placeholder="10-digit Mobile Number for Pickup Coordination *"
+                style={{ fontSize: '13px', width: '100%', boxSizing: 'border-box' }}
+              />
+            </div>
             <input
               type="text"
               value={formData.donorOrg}
               onChange={(e) => setFormData({ ...formData, donorOrg: e.target.value })}
-              placeholder="Hotel / Banquet / Caterer Name (e.g. Grand Celebrations)"
+              placeholder="Hotel / Banquet / Caterer Name (optional)"
               style={{ fontSize: '13px', width: '100%', boxSizing: 'border-box' }}
             />
           </div>
         </div>
 
         {/* =================================================================
-            2. Pickup Address & Landmark (With Share Live Location Option)
+            2. Pickup Address & Landmark (Live GPS OR Manual Address Entry)
             ================================================================= */}
         <div className="as-card" style={{ padding: '14px', backgroundColor: '#FFFFFF', width: '100%', maxWidth: '100%', boxSizing: 'border-box', overflow: 'hidden' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', flexWrap: 'wrap', gap: '6px' }}>
@@ -492,56 +651,163 @@ export const ReportFoodPage = ({ onBack, onSubmitSuccess, onTrackDonation, onNav
             </label>
           </div>
 
-          {/* Share Live Location GPS Button */}
-          <button
-            type="button"
-            onClick={handleDetectLiveLocation}
-            disabled={isLocating}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '6px',
-              padding: '7px 12px',
-              borderRadius: 'var(--radius-sm)',
-              backgroundColor: liveLocationAttached ? '#ECFDF5' : '#FFFBEB',
-              border: liveLocationAttached ? '1.5px solid #10B981' : '1px dashed #D97706',
-              color: liveLocationAttached ? '#065F46' : '#92400E',
-              fontSize: '11.5px',
-              fontWeight: 700,
-              cursor: 'pointer',
-              width: '100%',
-              boxSizing: 'border-box',
-              marginBottom: '10px'
-            }}
-          >
-            <Navigation size={14} style={{ color: liveLocationAttached ? '#059669' : '#D97706' }} />
-            <span>
-              {isLocating
-                ? 'Detecting Current GPS...'
-                : liveLocationAttached
-                ? '✓ Live GPS Location Attached'
-                : '📍 Share Current Live Location'}
-            </span>
-          </button>
+          {/* Dual Location Choice: Live GPS vs Manual Address */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '10px', width: '100%' }}>
+            <button
+              type="button"
+              onClick={handleDetectLiveLocation}
+              disabled={isLocating}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '5px',
+                padding: '7px 8px',
+                borderRadius: 'var(--radius-sm)',
+                backgroundColor: liveLocationAttached ? '#ECFDF5' : '#FFFBEB',
+                border: liveLocationAttached ? '1.5px solid #10B981' : '1px dashed #D97706',
+                color: liveLocationAttached ? '#065F46' : '#92400E',
+                fontSize: '11px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                width: '100%',
+                boxSizing: 'border-box'
+              }}
+            >
+              <Navigation size={13} style={{ color: liveLocationAttached ? '#059669' : '#D97706', flexShrink: 0 }} />
+              <span>
+                {isLocating
+                  ? 'Detecting GPS...'
+                  : liveLocationAttached
+                    ? '✓ Live GPS Set'
+                    : 'Use Live GPS'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleEnableManualEntry}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '5px',
+                padding: '7px 8px',
+                borderRadius: 'var(--radius-sm)',
+                backgroundColor: !liveLocationAttached ? '#EFF6FF' : '#F8FAFC',
+                border: !liveLocationAttached ? '1.5px solid #3B82F6' : '1px solid var(--border-default)',
+                color: !liveLocationAttached ? '#1D4ED8' : '#475569',
+                fontSize: '11px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                width: '100%',
+                boxSizing: 'border-box'
+              }}
+            >
+              <MapPin size={13} style={{ flexShrink: 0 }} />
+              <span>Enter Manual Address</span>
+            </button>
+          </div>
+
+          {locationError && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: '6px',
+                padding: '8px 10px',
+                marginBottom: '10px',
+                borderRadius: 'var(--radius-sm)',
+                backgroundColor: '#FEF2F2',
+                border: '1px solid #FECACA',
+                color: '#B91C1C',
+                fontSize: '11.5px',
+                lineHeight: 1.4
+              }}
+            >
+              <AlertCircle size={14} style={{ flexShrink: 0, marginTop: '1px' }} />
+              <span>{locationError}</span>
+            </div>
+          )}
+
+          {/* City Selector & Manual Pin Verification */}
+          <div style={{ display: 'flex', gap: '6px', marginBottom: '8px', width: '100%' }}>
+            <select
+              value={pickupCity}
+              onChange={(e) => {
+                const chosen = e.target.value;
+                setPickupCity(chosen);
+                setLocationError('');
+                if (chosen) {
+                  setLiveLocationAttached(false);
+                  setFormData(prev => ({
+                    ...prev,
+                    pickupCoordinates: null
+                  }));
+                }
+              }}
+              style={{ flex: 1, fontSize: '12.5px', minWidth: 0, boxSizing: 'border-box' }}
+            >
+              <option value="">Select City (for manual pickup)...</option>
+              {MAHARASHTRA_CITIES.filter(c => c.id !== 'ALL').map(city => (
+                <option key={city.id} value={city.id}>
+                  {city.name}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => handlePinManualAddress()}
+              disabled={isPinningManual}
+              style={{
+                padding: '0 10px',
+                borderRadius: 'var(--radius-sm)',
+                border: '1px solid #CBD5E1',
+                backgroundColor: '#F8FAFC',
+                color: '#0F172A',
+                fontSize: '11px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+                flexShrink: 0
+              }}
+            >
+              {isPinningManual ? 'Pinning...' : '📌 Pin Address'}
+            </button>
+          </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%' }}>
             <textarea
+              ref={pickupAddressRef}
               rows="2"
               required
               value={formData.pickupAddress}
-              onChange={(e) => setFormData({ ...formData, pickupAddress: e.target.value })}
-              placeholder="Full Street Address, Area, Bengaluru"
+              onChange={(e) => {
+                setLiveLocationAttached(false);
+                setLocationError('');
+                setFormData({
+                  ...formData,
+                  pickupAddress: e.target.value,
+                  pickupCoordinates: null
+                });
+              }}
+              placeholder="Enter exact Street, Hall / Building, Area & City (e.g. Shivaji Nagar, Jalgaon)"
               style={{ fontSize: '13px', width: '100%', boxSizing: 'border-box' }}
             />
             <input
               type="text"
               value={formData.pickupLandmark}
               onChange={(e) => setFormData({ ...formData, pickupLandmark: e.target.value })}
-              placeholder="Landmark, Gate #, or floor instructions"
+              placeholder="Landmark, Gate #, or floor instructions for volunteer"
               style={{ fontSize: '13px', width: '100%', boxSizing: 'border-box' }}
             />
           </div>
+
+          {formData.pickupCoordinates && (
+            <div style={{ marginTop: '6px', fontSize: '11px', color: '#047857', fontWeight: 600 }}>
+              📌 Map Pin Attached: {formData.pickupCoordinates.lat.toFixed(4)}° N, {formData.pickupCoordinates.lng.toFixed(4)}° E
+            </div>
+          )}
         </div>
 
         {/* =================================================================
@@ -864,22 +1130,28 @@ export const ReportFoodPage = ({ onBack, onSubmitSuccess, onTrackDonation, onNav
         </div>
 
         {/* =================================================================
-            9. Food Image (Upload Image vs Take Image with Camera)
+            9. Food Images (Upload / Capture 1 to 4 Photos for Admin & Sevak Inspection)
             ================================================================= */}
         <div className="as-card" style={{ padding: '14px', backgroundColor: '#FFFFFF', width: '100%', maxWidth: '100%', boxSizing: 'border-box', overflow: 'hidden' }}>
-          <label style={{ display: 'block', fontSize: '13px', fontWeight: 700, marginBottom: '6px' }}>
-            Food Image (Upload or Take Live Photo) *
-          </label>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+            <label style={{ fontSize: '13px', fontWeight: 700, margin: 0 }}>
+              Food Images (Up to 4 Photos) *
+            </label>
+            <span style={{ fontSize: '11px', fontWeight: 700, color: formData.foodPhotos.length > 0 ? '#059669' : '#B45309' }}>
+              {formData.foodPhotos.length}/4 Attached
+            </span>
+          </div>
           <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '10px' }}>
-            Upload a photo from your gallery or take a live picture using your camera.
+            Upload 1–4 photos from gallery or capture live pictures so Admin &amp; volunteers can inspect freshness.
           </p>
 
           {/* Hidden File Inputs */}
-          {/* 1. Upload from Gallery / Files */}
+          {/* 1. Upload multiple images from Gallery / Files */}
           <input
             type="file"
             ref={fileUploadRef}
             accept="image/*"
+            multiple
             style={{ display: 'none' }}
             onChange={handleImageFileChange}
           />
@@ -896,9 +1168,10 @@ export const ReportFoodPage = ({ onBack, onSubmitSuccess, onTrackDonation, onNav
 
           {/* Image Action Buttons: Upload Image vs Take Image */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px', marginBottom: '12px', width: '100%', boxSizing: 'border-box' }}>
-            {/* Option A: Upload Image */}
+            {/* Option A: Upload Images */}
             <button
               type="button"
+              disabled={formData.foodPhotos.length >= 4}
               onClick={() => fileUploadRef.current?.click()}
               style={{
                 minWidth: 0,
@@ -916,16 +1189,18 @@ export const ReportFoodPage = ({ onBack, onSubmitSuccess, onTrackDonation, onNav
                 color: 'var(--brand-700)',
                 fontSize: '12px',
                 fontWeight: 700,
-                cursor: 'pointer'
+                cursor: formData.foodPhotos.length >= 4 ? 'not-allowed' : 'pointer',
+                opacity: formData.foodPhotos.length >= 4 ? 0.55 : 1
               }}
             >
               <Upload size={22} style={{ color: 'var(--brand-600)' }} />
-              <span>Upload Image</span>
+              <span>Upload Photos (1–4)</span>
             </button>
 
             {/* Option B: Take Image (Camera) */}
             <button
               type="button"
+              disabled={formData.foodPhotos.length >= 4}
               onClick={startLiveWebcam}
               style={{
                 minWidth: 0,
@@ -943,7 +1218,8 @@ export const ReportFoodPage = ({ onBack, onSubmitSuccess, onTrackDonation, onNav
                 color: '#065F46',
                 fontSize: '12px',
                 fontWeight: 700,
-                cursor: 'pointer'
+                cursor: formData.foodPhotos.length >= 4 ? 'not-allowed' : 'pointer',
+                opacity: formData.foodPhotos.length >= 4 ? 0.55 : 1
               }}
             >
               <Camera size={22} style={{ color: '#059669' }} />
@@ -1014,59 +1290,129 @@ export const ReportFoodPage = ({ onBack, onSubmitSuccess, onTrackDonation, onNav
             </div>
           )}
 
-          {/* Photo Preview Container */}
-          {formData.foodPhoto && (
-            <div style={{ position: 'relative', borderRadius: 'var(--radius-md)', overflow: 'hidden', height: '150px', border: '1px solid var(--border-default)' }}>
-              <img
-                src={formData.foodPhoto}
-                alt="Selected Food Preview"
-                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-              />
-              <div
-                style={{
-                  position: 'absolute',
-                  bottom: '6px',
-                  left: '8px',
-                  backgroundColor: 'rgba(0,0,0,0.7)',
-                  color: '#ffffff',
-                  padding: '3px 8px',
-                  borderRadius: 'var(--radius-sm)',
-                  fontSize: '11px',
-                  fontWeight: 600
-                }}
-              >
-                ✓ Image Attached for Volunteer Inspection
-              </div>
+          {/* Multi-Photo Preview Grid (Up to 4 Photos) */}
+          {formData.foodPhotos.length > 0 && (
+            <div style={{ display: 'grid', gridTemplateColumns: formData.foodPhotos.length === 1 ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: '8px', marginBottom: '8px' }}>
+              {formData.foodPhotos.map((src, idx) => (
+                <div
+                  key={idx}
+                  style={{
+                    position: 'relative',
+                    borderRadius: 'var(--radius-md)',
+                    overflow: 'hidden',
+                    height: formData.foodPhotos.length === 1 ? '150px' : '110px',
+                    border: '1px solid var(--border-default)'
+                  }}
+                >
+                  <img
+                    src={src}
+                    alt={`Food preview ${idx + 1}`}
+                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => removePhotoAt(idx)}
+                    title="Remove photo"
+                    style={{
+                      position: 'absolute',
+                      top: '6px',
+                      right: '6px',
+                      width: '22px',
+                      height: '22px',
+                      borderRadius: '50%',
+                      backgroundColor: 'rgba(15, 23, 42, 0.8)',
+                      color: '#ffffff',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer',
+                      border: '1px solid rgba(255,255,255,0.25)'
+                    }}
+                  >
+                    <X size={12} />
+                  </button>
+                  <span
+                    style={{
+                      position: 'absolute',
+                      bottom: '5px',
+                      left: '6px',
+                      backgroundColor: 'rgba(0,0,0,0.72)',
+                      color: '#ffffff',
+                      padding: '2px 7px',
+                      borderRadius: 'var(--radius-sm)',
+                      fontSize: '10px',
+                      fontWeight: 700
+                    }}
+                  >
+                    Photo #{idx + 1}
+                  </span>
+                </div>
+              ))}
             </div>
           )}
 
           {/* Sample quick photos row */}
           <div style={{ marginTop: '10px' }}>
             <span style={{ fontSize: '11px', color: 'var(--text-tertiary)', display: 'block', marginBottom: '6px' }}>
-              Or choose from common food presets:
+              Or tap to add from food presets (up to 4):
             </span>
             <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '4px' }}>
-              {SAMPLE_FOOD_PHOTOS.map((photo, i) => (
-                <img
-                  key={i}
-                  src={photo}
-                  alt=""
-                  onClick={() => setFormData({ ...formData, foodPhoto: photo })}
-                  style={{
-                    width: '54px',
-                    height: '54px',
-                    borderRadius: 'var(--radius-sm)',
-                    objectFit: 'cover',
-                    cursor: 'pointer',
-                    border: formData.foodPhoto === photo ? '2px solid var(--brand-500)' : '1px solid var(--border-default)',
-                    opacity: formData.foodPhoto === photo ? 1 : 0.6,
-                    flexShrink: 0
-                  }}
-                />
-              ))}
+              {SAMPLE_FOOD_PHOTOS.map((photo, i) => {
+                const isSelected = formData.foodPhotos.includes(photo);
+                return (
+                  <img
+                    key={i}
+                    src={photo}
+                    alt=""
+                    onClick={() => {
+                      if (isSelected) {
+                        removePhotoAt(formData.foodPhotos.indexOf(photo));
+                      } else {
+                        appendPhotos([photo]);
+                      }
+                    }}
+                    style={{
+                      width: '54px',
+                      height: '54px',
+                      borderRadius: 'var(--radius-sm)',
+                      objectFit: 'cover',
+                      cursor: 'pointer',
+                      border: isSelected ? '2px solid var(--brand-500)' : '1px solid var(--border-default)',
+                      opacity: isSelected ? 1 : 0.65,
+                      flexShrink: 0
+                    }}
+                  />
+                );
+              })}
             </div>
           </div>
         </div>
+
+        {submitError && (
+          <div
+            style={{
+              padding: '10px 12px',
+              borderRadius: 'var(--radius-md)',
+              backgroundColor: '#FEF2F2',
+              border: '1px solid #FECACA',
+              color: '#B91C1C',
+              fontSize: '12px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 700 }}>
+              <AlertCircle size={15} />
+              <span>{submitError}</span>
+            </div>
+            {authNeeded && onRequireAuth && (
+              <Button type="button" variant="primary" size="sm" onClick={onRequireAuth}>
+                Sign In as Annadata (Donor) &amp; Publish
+              </Button>
+            )}
+          </div>
+        )}
 
         {/* Submit Button with Inspiring Callout */}
         <Button

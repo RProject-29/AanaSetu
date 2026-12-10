@@ -31,14 +31,10 @@ const WORKING_TIME_OPTIONS = [
   'Flexible / Available On-Call'
 ];
 
-const ROUTE_OPTIONS = [
-  'Indiranagar ➔ Domlur ➔ Koramangala ➔ Silk Board',
-  'Whitefield ➔ Marathahalli ➔ Bellandur Corridor',
-  'Shivaji Nagar ➔ Frazer Town ➔ MG Road Corridor',
-  'Jayanagar ➔ JP Nagar ➔ Banashankari Corridor',
-  'Yeshwanthpur ➔ Malleshwaram ➔ Rajajinagar Corridor',
-  'Custom Area Corridor'
-];
+import { MAHARASHTRA_ROUTE_OPTIONS } from '../../constants/maharashtraCities';
+import { CityRouteSelector } from '../../components/common/CityRouteSelector';
+
+const ROUTE_OPTIONS = MAHARASHTRA_ROUTE_OPTIONS;
 
 const SAMPLE_ID_PREVIEWS = [
   { label: 'Sample Aadhaar Card', url: 'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?w=400&auto=format&fit=crop&q=60' },
@@ -52,22 +48,23 @@ export const VolunteerRegistrationPage = ({
   onBack
 }) => {
   const [formData, setFormData] = useState({
-    name: 'Priya Nair',
-    phone: '+91 98234 56789',
-    email: 'priya.nair@outlook.com',
+    name: '',
+    phone: '',
+    email: '',
     age: 24,
-    gender: 'Female',
-    username: 'priya_nair',
-    password: 'password123',
-    confirmPassword: 'password123',
-    workingSuitableTime: 'Night (8:00 PM – 11:30 PM)',
-    preferableRoute: 'Whitefield ➔ Marathahalli ➔ Bellandur Corridor',
+    gender: 'Prefer not to say',
+    username: '',
+    password: '',
+    confirmPassword: '',
+    workingSuitableTime: 'Evening (4:00 PM – 8:00 PM)',
+    city: 'Pune',
+    preferableRoute: ROUTE_OPTIONS[0],
     idDocumentType: 'Aadhaar Card',
-    idDocumentNumber: '9842-1123-4567',
+    idDocumentNumber: '',
     idDocumentPreview: SAMPLE_ID_PREVIEWS[0].url,
     transportType: 'Two-Wheeler (with insulated crate)',
     maximumDistanceKm: 10,
-    serviceAreas: ['Whitefield', 'Marathahalli', 'Bellandur'],
+    serviceAreas: ['Pune', 'Shivajinagar', 'Deccan', 'Kothrud', 'Swargate'],
     agreedToTerms: true
   });
 
@@ -312,21 +309,17 @@ export const VolunteerRegistrationPage = ({
             </div>
 
             <div>
-              <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '4px' }}>
-                Preferable Travel / Commute Route *
-              </label>
-              <select
-                value={formData.preferableRoute}
-                onChange={(e) => setFormData({ ...formData, preferableRoute: e.target.value })}
-              >
-                {ROUTE_OPTIONS.map(route => (
-                  <option key={route} value={route}>{route}</option>
-                ))}
-              </select>
+              <CityRouteSelector
+                initialRoute={formData.preferableRoute}
+                initialServiceAreas={formData.serviceAreas}
+                onChange={({ city, preferableRoute, serviceAreas }) => {
+                  setFormData(prev => ({ ...prev, city, preferableRoute, serviceAreas }));
+                }}
+              />
 
               <div
                 style={{
-                  marginTop: '8px',
+                  marginTop: '10px',
                   padding: '10px 12px',
                   backgroundColor: 'var(--brand-50)',
                   border: '1px solid var(--brand-100)',
@@ -338,7 +331,7 @@ export const VolunteerRegistrationPage = ({
               >
                 <Navigation size={16} style={{ color: 'var(--brand-600)', flexShrink: 0, marginTop: '2px' }} />
                 <p style={{ fontSize: '11.5px', color: 'var(--brand-700)', lineHeight: 1.4 }}>
-                  <strong>Admin Intelligent Suggestion:</strong> By sharing your daily route corridor, the system can automatically suggest pickups right along your commute path with zero extra detour!
+                  <strong>Admin Intelligent Suggestion:</strong> By sharing your city, commute route, and available areas, the system can automatically match pickups right along your path with zero extra detour!
                 </p>
               </div>
             </div>

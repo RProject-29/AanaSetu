@@ -3,6 +3,8 @@ import { Button } from '../../components/common/Button';
 import { CountdownTimer } from '../../components/common/CountdownTimer';
 import { Modal } from '../../components/common/Modal';
 import { DONATION_STATUS } from '../../constants/donationStatus';
+import { getDonationVolunteerProximity } from '../../utils/geoUtils';
+import { storageService } from '../../services/storageService';
 import {
   Inbox,
   Clock,
@@ -16,11 +18,13 @@ import {
 } from 'lucide-react';
 
 export const VolunteerOffersPage = ({
+  volunteer,
   offers = [],
   onAcceptOffer,
   onDeclineOffer,
   onBack
 }) => {
+  const liveLocations = storageService.getLiveVolunteerLocations();
   const [selectedOffer, setSelectedOffer] = useState(null);
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
   const [isDeclineModalOpen, setIsDeclineModalOpen] = useState(false);
@@ -120,7 +124,12 @@ export const VolunteerOffersPage = ({
               <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
                 <MapPin size={15} style={{ color: 'var(--brand-500)', flexShrink: 0, marginTop: '1px' }} />
                 <div>
-                  <strong style={{ color: '#f8fafc' }}>Pickup Location (Est. 2.4 km away):</strong>
+                  <strong style={{ color: '#f8fafc' }}>
+                    Pickup Location{(() => {
+                      const prox = getDonationVolunteerProximity(offer, volunteer, liveLocations);
+                      return prox.distanceKm !== null ? ` (~${prox.distanceKm} km from your route)` : '';
+                    })()}:
+                  </strong>
                   <div style={{ color: 'var(--text-secondary)' }}>{offer.pickupAddress}</div>
                 </div>
               </div>
@@ -128,11 +137,30 @@ export const VolunteerOffersPage = ({
               <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
                 <Building size={15} style={{ color: 'var(--status-success-solid)', flexShrink: 0, marginTop: '1px' }} />
                 <div>
-                  <strong style={{ color: '#f8fafc' }}>Assigned Dropoff Destination:</strong>
-                  <div style={{ color: 'var(--text-secondary)' }}>{offer.destinationName || 'Pragati Shelter Kitchen'}</div>
+                  <strong style={{ color: '#f8fafc' }}>Dropoff Destination:</strong>
+                  <div style={{ color: 'var(--text-secondary)' }}>{offer.destinationName || 'Nearest Verified Shelter (auto-selected on accept)'}</div>
                 </div>
               </div>
             </div>
+
+            {(() => {
+              const photos = Array.isArray(offer.foodPhotos) && offer.foodPhotos.length > 0
+                ? offer.foodPhotos
+                : (offer.foodPhoto ? [offer.foodPhoto] : []);
+              if (photos.length === 0) return null;
+              return (
+                <div style={{ display: 'flex', gap: '6px', overflowX: 'auto' }}>
+                  {photos.slice(0, 4).map((src, i) => (
+                    <img
+                      key={i}
+                      src={src}
+                      alt={`Food ${i + 1}`}
+                      style={{ width: '64px', height: '52px', objectFit: 'cover', borderRadius: '6px', border: '1px solid var(--border-default)', flexShrink: 0 }}
+                    />
+                  ))}
+                </div>
+              );
+            })()}
 
             {/* Handling note */}
             {offer.handlingNotes && (

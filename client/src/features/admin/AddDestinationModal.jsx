@@ -1,23 +1,43 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Modal } from '../../components/common/Modal';
 import { Button } from '../../components/common/Button';
-import { Building, MapPin, Phone, UserCheck, Plus, CheckCircle2 } from 'lucide-react';
+import { Plus, Save } from 'lucide-react';
+
+const EMPTY_FORM = {
+  name: '',
+  type: 'Night Shelter & Community Kitchen',
+  address: '',
+  contactPerson: '',
+  contactPhone: '',
+  capacityMeals: 200
+};
 
 export const AddDestinationModal = ({
   isOpen,
   onClose,
-  onAddDestination
+  onAddDestination,
+  editingDestination = null,
+  onUpdateDestination
 }) => {
-  const [formData, setFormData] = useState({
-    name: '',
-    type: 'Night Shelter & Community Kitchen',
-    address: '',
-    contactPerson: '',
-    contactPhone: '',
-    capacityMeals: 200
-  });
-
+  const [formData, setFormData] = useState(EMPTY_FORM);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (editingDestination) {
+      setFormData({
+        name: editingDestination.name || '',
+        type: editingDestination.type || 'Night Shelter & Community Kitchen',
+        address: editingDestination.address || '',
+        contactPerson: editingDestination.contactPerson || '',
+        contactPhone: editingDestination.contactPhone || '',
+        capacityMeals: editingDestination.capacityMeals || 200
+      });
+    } else {
+      setFormData(EMPTY_FORM);
+    }
+    setError('');
+  }, [isOpen, editingDestination]);
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -26,33 +46,38 @@ export const AddDestinationModal = ({
       return;
     }
 
-    onAddDestination({
+    const payload = {
       name: formData.name.trim(),
       type: formData.type,
       address: formData.address.trim(),
       contactPerson: formData.contactPerson.trim(),
       contactPhone: formData.contactPhone.trim(),
       capacityMeals: Number(formData.capacityMeals) || 200
-    });
+    };
 
-    setFormData({
-      name: '',
-      type: 'Night Shelter & Community Kitchen',
-      address: '',
-      contactPerson: '',
-      contactPhone: '',
-      capacityMeals: 200
-    });
+    if (editingDestination && onUpdateDestination) {
+      onUpdateDestination(editingDestination.id || editingDestination._id, payload);
+    } else if (onAddDestination) {
+      onAddDestination(payload);
+    }
+
+    setFormData(EMPTY_FORM);
     setError('');
     onClose();
   };
+
+  const isEditing = Boolean(editingDestination);
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Add Verified Distribution Hub / Shelter"
-      subtitle="Register an approved night shelter, orphanage, or need zone for surplus food drop-off."
+      title={isEditing ? 'Edit Distribution Hub / Shelter' : 'Add Verified Distribution Hub / Shelter'}
+      subtitle={
+        isEditing
+          ? `Modify capacity or contact details for ${editingDestination?.name}`
+          : 'Register an approved night shelter, orphanage, or need zone for surplus food drop-off.'
+      }
       maxWidth="580px"
     >
       <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
@@ -86,7 +111,7 @@ export const AddDestinationModal = ({
               onChange={(e) => setFormData({ ...formData, type: e.target.value })}
               style={{ width: '100%', fontSize: '12px' }}
             >
-              <option value="Night Shelter & Community Kitchen">Night Shelter & Community Kitchen</option>
+              <option value="Night Shelter & Community Kitchen">Night Shelter &amp; Community Kitchen</option>
               <option value="Registered Care Home">Registered Care Home / Orphanage</option>
               <option value="Admin-Approved Need Zone">Admin-Approved Need Zone</option>
               <option value="Slum Cluster Distribution Center">Slum Cluster Distribution Center</option>
@@ -111,12 +136,12 @@ export const AddDestinationModal = ({
 
         <div>
           <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, marginBottom: '4px' }}>
-            Complete Street Address & Landmark *
+            Complete Street Address &amp; Landmark *
           </label>
           <input
             type="text"
             required
-            placeholder="e.g. 45, 1st Cross, Near Metro Pillar 120, Indiranagar, Bengaluru"
+            placeholder="e.g. Near Deccan Gymkhana, Pune, Maharashtra"
             value={formData.address}
             onChange={(e) => setFormData({ ...formData, address: e.target.value })}
             style={{ width: '100%', fontSize: '12px' }}
@@ -157,8 +182,8 @@ export const AddDestinationModal = ({
           <Button variant="outline" size="sm" type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" size="sm" type="submit" icon={Plus}>
-            Register Destination Hub
+          <Button variant="primary" size="sm" type="submit" icon={isEditing ? Save : Plus}>
+            {isEditing ? 'Save Shelter Changes' : 'Register Destination Hub'}
           </Button>
         </div>
       </form>

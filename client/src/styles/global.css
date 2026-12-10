@@ -306,33 +306,39 @@ input::placeholder, textarea::placeholder {
    Admin Main Viewport — Dedicated Operations Portal (Preserved Dark Mode)
    ========================================================================== */
 .admin-portal-page {
-  /* Strictly retain dark slate theme for the Admin desktop surface */
-  --bg-primary: #0b1120;
-  --bg-secondary: #131d31;
-  --bg-surface: #1e293b;
-  --bg-surface-elevated: #283548;
-  --bg-surface-hover: #334155;
-  --border-subtle: #1e293b;
-  --border-default: #334155;
-  --border-focus: #f59e0b;
+  /* Cyber Operations Control Room Theme */
+  --bg-primary: #050a14;
+  --bg-secondary: #081020;
+  --bg-surface: #0d172a;
+  --bg-surface-elevated: #122038;
+  --bg-surface-hover: #192b49;
+  --border-subtle: #152238;
+  --border-default: #1e3252;
+  --border-focus: #38bdf8;
   --text-primary: #f8fafc;
   --text-secondary: #94a3b8;
   --text-tertiary: #64748b;
-  --text-inverse: #0b1120;
-  --status-success-bg: rgba(16, 185, 129, 0.15);
+  --text-inverse: #050a14;
+  --status-success-bg: rgba(16, 185, 129, 0.14);
   --status-success-border: #10b981;
   --status-success-text: #34d399;
-  --status-urgent-bg: rgba(245, 158, 11, 0.15);
+  --status-urgent-bg: rgba(245, 158, 11, 0.14);
   --status-urgent-border: #f59e0b;
   --status-urgent-text: #fbbf24;
-  --status-danger-bg: rgba(239, 68, 68, 0.15);
+  --status-danger-bg: rgba(239, 68, 68, 0.14);
   --status-danger-border: #ef4444;
   --status-danger-text: #f87171;
-  --status-info-bg: rgba(59, 130, 246, 0.15);
-  --status-info-border: #3b82f6;
-  --status-info-text: #60a5fa;
+  --status-info-bg: rgba(56, 189, 248, 0.14);
+  --status-info-border: #38bdf8;
+  --status-info-text: #7dd3fc;
 
-  background-color: #0b1120;
+  background-color: #050a14;
+  background-image:
+    radial-gradient(circle at 18% 12%, rgba(56, 189, 248, 0.08) 0%, transparent 38%),
+    radial-gradient(circle at 86% 85%, rgba(245, 158, 11, 0.06) 0%, transparent 40%),
+    linear-gradient(rgba(56, 189, 248, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(56, 189, 248, 0.025) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
   color: #f8fafc;
   min-height: 100vh;
 }
@@ -340,15 +346,15 @@ input::placeholder, textarea::placeholder {
 .admin-portal-page input,
 .admin-portal-page textarea,
 .admin-portal-page select {
-  background-color: #1e293b;
-  border-color: #334155;
+  background-color: #091324;
+  border-color: #1e3252;
   color: #f8fafc;
 }
 
 .admin-main-viewport {
   flex: 1;
-  background-color: var(--bg-primary);
-  padding: var(--space-4);
+  background-color: transparent;
+  padding: 0;
   overflow-y: auto;
   min-height: 100vh;
   min-height: 100dvh;
@@ -356,13 +362,13 @@ input::placeholder, textarea::placeholder {
 
 @media (min-width: 768px) {
   .admin-main-viewport {
-    padding: var(--space-6) var(--space-6);
+    padding: 0;
   }
 }
 
 @media (min-width: 1024px) {
   .admin-main-viewport {
-    padding: var(--space-6) var(--space-8);
+    padding: 0;
   }
 }
 

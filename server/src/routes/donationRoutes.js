@@ -5,12 +5,13 @@ import {
   createDonation,
   updateDonationStatus
 } from '../controllers/donationController.js';
+import { authenticateToken, requireRole } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
 
 router.get('/', getDonations);
-router.post('/', createDonation);
+router.post('/', authenticateToken, requireRole('DONOR', 'ADMIN'), createDonation);
 router.get('/:id', getDonationById);
-router.patch('/:id/status', updateDonationStatus);
+router.patch('/:id/status', authenticateToken, requireRole('DONOR', 'VOLUNTEER', 'ADMIN'), updateDonationStatus);
 
 export default router;

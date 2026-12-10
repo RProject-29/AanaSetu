@@ -5,6 +5,8 @@ import { CountdownTimer } from '../../components/common/CountdownTimer';
 import { HeroImageSlider } from '../../components/home/HeroImageSlider';
 import { Modal } from '../../components/common/Modal';
 import { DONATION_STATUS } from '../../constants/donationStatus';
+import { getDonationVolunteerProximity, resolveLocationCoords, haversineDistanceKm, buildGoogleMapsNavUrl } from '../../utils/geoUtils';
+import { storageService } from '../../services/storageService';
 import {
   Bike,
   Navigation,
@@ -22,12 +24,16 @@ import {
   AlertTriangle,
   Edit3,
   Bell,
-  ShieldCheck
+  ShieldCheck,
+  Flame,
+  Users,
+  ExternalLink
 } from 'lucide-react';
 
 export const VolunteerDashboard = ({
   volunteer,
   donations = [],
+  destinations = [],
   onToggleAvailability,
   onNavigateOffers,
   onNavigateActiveRescue,
@@ -43,19 +49,34 @@ export const VolunteerDashboard = ({
   // Active rescue assigned to this volunteer
   const activeRescue = donations.find(
     d => (d.assignedVolunteerId === volunteer?.id || d.assignedVolunteerName === volunteer?.name) &&
-         (d.status === DONATION_STATUS.ACCEPTED ||
-          d.status === DONATION_STATUS.VOLUNTEER_AT_PICKUP ||
-          d.status === DONATION_STATUS.PICKED_UP ||
-          d.status === DONATION_STATUS.DISTRIBUTION_IN_PROGRESS ||
-          d.status === DONATION_STATUS.PROOF_SUBMITTED)
+      (d.status === DONATION_STATUS.ACCEPTED ||
+        d.status === DONATION_STATUS.VOLUNTEER_AT_PICKUP ||
+        d.status === DONATION_STATUS.PICKED_UP ||
+        d.status === DONATION_STATUS.DISTRIBUTION_IN_PROGRESS ||
+        d.status === DONATION_STATUS.PROOF_SUBMITTED)
   );
 
-  // Pending assignment offers for this volunteer or matching route
-  const availableOffers = donations.filter(
-    d => (d.status === DONATION_STATUS.ASSIGNED_AWAITING_ACCEPTANCE &&
-          (d.assignedVolunteerId === volunteer?.id || d.assignedVolunteerName === volunteer?.name)) ||
-         (d.status === DONATION_STATUS.APPROVED_FOR_MATCHING && !d.assignedVolunteerId)
-  );
+  const liveLocations = storageService.getLiveVolunteerLocations();
+
+  // Pending assignment offers for this volunteer OR nearby requests along their active route
+  const availableOffers = donations.filter(d => {
+    if (
+      d.status === DONATION_STATUS.ASSIGNED_AWAITING_ACCEPTANCE &&
+      (d.assignedVolunteerId === volunteer?.id || d.assignedVolunteerName === volunteer?.name)
+    ) {
+      return true;
+    }
+    if (
+      !d.assignedVolunteerId &&
+      volunteer?.isAvailable !== false &&
+      (d.status === DONATION_STATUS.SUBMITTED ||
+        d.status === DONATION_STATUS.UNDER_REVIEW ||
+        d.status === DONATION_STATUS.APPROVED_FOR_MATCHING)
+    ) {
+      return getDonationVolunteerProximity(d, volunteer, liveLocations).isNear;
+    }
+    return false;
+  });
 
   const handleConfirmAccept = () => {
     if (confirmAcceptOffer && onAcceptOffer) {
@@ -173,7 +194,7 @@ export const VolunteerDashboard = ({
           <Navigation size={13} style={{ color: 'var(--brand-600)', flexShrink: 0 }} />
           <div style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             <span style={{ fontWeight: 700, color: 'var(--brand-800)' }}>Your Route: </span>
-            <span style={{ color: 'var(--brand-700)' }}>{volunteer?.preferableRoute || 'Indiranagar ➔ Domlur ➔ Koramangala'}</span>
+            <span style={{ color: 'var(--brand-700)' }}>{volunteer?.preferableRoute || 'Maharashtra Regional Corridor'}</span>
           </div>
         </div>
       </div>
@@ -270,7 +291,7 @@ export const VolunteerDashboard = ({
                   <div style={{ fontSize: '10.5px', fontWeight: 800, color: 'var(--brand-700)', textTransform: 'uppercase' }}>
                     Food Donor Contact & Details
                   </div>
-                  
+
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)' }}>
@@ -324,7 +345,10 @@ export const VolunteerDashboard = ({
                     <MapPin size={15} style={{ color: 'var(--brand-500)', flexShrink: 0, marginTop: '2px' }} />
                     <div style={{ flex: 1 }}>
                       <strong style={{ color: '#1E293B', display: 'block', fontSize: '12px' }}>
-                        Pickup Location:
+                        Pickup Location{(() => {
+                          const prox = getDonationVolunteerProximity(offer, volunteer, liveLocations);
+                          return prox.distanceKm !== null ? ` (~${prox.distanceKm} km from your path)` : '';
+                        })()}:
                       </strong>
                       <span style={{ color: '#475569', fontSize: '11.5px', lineHeight: 1.35 }}>
                         {offer.pickupAddress} {offer.pickupLandmark ? `(${offer.pickupLandmark})` : ''}
@@ -434,6 +458,117 @@ export const VolunteerDashboard = ({
           </Button>
         </div>
       )}
+
+      {/* Admin-Marked Need Hotspots (Where Needy / Poor People Gather) */}
+      {(() => {
+        const activeHotspots = destinations
+          .filter(d => d.active !== false && (d.zoneCategory === 'HOTSPOT' || (d.type || '').toLowerCase().includes('need') || (d.type || '').toLowerCase().includes('slum')))
+          .map((hs, idx) => {
+            const volCoords = liveLocations?.[volunteer?.id]
+              ? [liveLocations[volunteer.id].lat, liveLocations[volunteer.id].lng]
+              : resolveLocationCoords(`${volunteer?.preferableRoute || ''} ${(volunteer?.serviceAreas || []).join(' ')}`, null, 1);
+            const hsCoords = resolveLocationCoords(`${hs.address || ''} ${hs.city || ''}`, hs.coordinates, idx + 2);
+            const distKm = haversineDistanceKm(volCoords[0], volCoords[1], hsCoords[0], hsCoords[1]);
+            return { hs, hsCoords, distKm };
+          })
+          .sort((a, b) => (a.distKm ?? 999) - (b.distKm ?? 999));
+
+        if (activeHotspots.length === 0) return null;
+
+        return (
+          <div
+            className="as-card"
+            style={{
+              padding: '14px',
+              background: 'linear-gradient(135deg, #FFF7ED 0%, #FFEDD5 100%)',
+              border: '1px solid #FDBA74',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px'
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <Flame size={16} style={{ color: '#EA580C' }} />
+                <h2 style={{ fontSize: '14px', fontWeight: 800, margin: 0, color: '#9A3412' }}>
+                  Need Hotspots to Donate Food ({activeHotspots.length})
+                </h2>
+              </div>
+              <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#C2410C' }}>
+                Admin Verified Zones
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              {activeHotspots.slice(0, 5).map(({ hs, hsCoords, distKm }) => {
+                const count = Number(hs.estimatedPeopleCount || hs.capacityMeals) || 50;
+                return (
+                  <div
+                    key={hs.id || hs._id}
+                    style={{
+                      backgroundColor: '#FFFFFF',
+                      border: '1px solid #FED7AA',
+                      borderRadius: '10px',
+                      padding: '10px 12px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '5px'
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '6px' }}>
+                      <strong style={{ fontSize: '13px', color: '#1C1917' }}>
+                        🔥 {hs.name}
+                      </strong>
+                      <span
+                        style={{
+                          fontSize: '10.5px',
+                          fontWeight: 800,
+                          padding: '2px 7px',
+                          borderRadius: '999px',
+                          backgroundColor: '#FFEDD5',
+                          color: '#C2410C',
+                          whiteSpace: 'nowrap'
+                        }}
+                      >
+                        <Users size={10} style={{ display: 'inline', marginRight: '3px', verticalAlign: '-1px' }} />
+                        ~{count} people
+                      </span>
+                    </div>
+
+                    <div style={{ fontSize: '11.5px', color: '#57534E' }}>
+                      📍 {hs.city ? `${hs.city} • ` : ''}{hs.address}
+                      {distKm !== null && (
+                        <span style={{ color: '#0369A1', fontWeight: 700, marginLeft: '6px' }}>
+                          (~{distKm} km away)
+                        </span>
+                      )}
+                    </div>
+
+                    {hs.notes && (
+                      <div style={{ fontSize: '11px', color: '#78716C', fontStyle: 'italic' }}>
+                        {hs.notes}
+                      </div>
+                    )}
+
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '2px' }}>
+                      <a
+                        href={buildGoogleMapsNavUrl(hs.address, hsCoords)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn btn-outline btn-sm"
+                        style={{ fontSize: '11px', padding: '4px 9px', color: '#C2410C', borderColor: '#FDBA74' }}
+                      >
+                        <ExternalLink size={11} />
+                        <span>Navigate to Donate</span>
+                      </a>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Volunteer Community Impact Stats */}
       <div className="responsive-2col">

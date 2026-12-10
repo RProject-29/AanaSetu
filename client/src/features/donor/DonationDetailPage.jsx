@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { Button } from '../../components/common/Button';
 import { StatusChip } from '../../components/common/StatusChip';
 import { CountdownTimer } from '../../components/common/CountdownTimer';
@@ -14,11 +14,104 @@ import {
   CheckCircle2,
   AlertCircle,
   Camera,
-  Sparkles
+  Sparkles,
+  Navigation
 } from 'lucide-react';
+import { LeafletMapCanvas } from '../../components/map/LeafletMapCanvas';
+import { resolveLocationCoords } from '../../utils/geoUtils';
+import { storageService } from '../../services/storageService';
+import { mapService } from '../../services/mapService';
 
 export const DonationDetailPage = ({ donation, onBack }) => {
+  const [resolvedPickup, setResolvedPickup] = useState(null);
+  const [resolvedDest, setResolvedDest] = useState(null);
+  const [roadRoute, setRoadRoute] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    if (!donation) return;
+
+    const loadRoute = async () => {
+      const pCoords = await mapService.resolveAddressCoords(donation.pickupAddress, donation.pickupCoordinates, 1);
+      if (!active) return;
+      setResolvedPickup(pCoords);
+
+      if (donation.destinationName) {
+        const dCoords = await mapService.resolveAddressCoords(donation.destinationName, null, 2);
+        if (!active) return;
+        setResolvedDest(dCoords);
+
+        const route = await mapService.fetchRoadRoute(pCoords, dCoords);
+        if (active && route) {
+          setRoadRoute(route);
+        }
+      } else {
+        setResolvedDest(null);
+        setRoadRoute(null);
+      }
+    };
+
+    loadRoute();
+    return () => {
+      active = false;
+    };
+  }, [donation?.id, donation?.pickupAddress, donation?.destinationName]);
+
   if (!donation) return null;
+
+  const pickupCoords = resolvedPickup || resolveLocationCoords(donation.pickupAddress, donation.pickupCoordinates, 1);
+  const destCoords = donation.destinationName
+    ? (resolvedDest || resolveLocationCoords(donation.destinationName, null, 2))
+    : null;
+  const liveLocations = storageService.getLiveVolunteerLocations();
+  const volGps = donation.assignedVolunteerId ? liveLocations[donation.assignedVolunteerId] : null;
+
+  const trackMarkers = [
+    {
+      id: 'pickup',
+      lat: pickupCoords[0],
+      lng: pickupCoords[1],
+      color: '#f59e0b',
+      symbol: '🍱',
+      size: 28,
+      label: 'Pickup Location',
+      sublabel: donation.pickupAddress
+    }
+  ];
+  const trackLines = [];
+
+  if (destCoords) {
+    trackMarkers.push({
+      id: 'dest',
+      lat: destCoords[0],
+      lng: destCoords[1],
+      color: '#10b981',
+      symbol: '🏠',
+      size: 28,
+      label: donation.destinationName,
+      sublabel: 'Destination Shelter'
+    });
+    trackLines.push({
+      positions: roadRoute?.coordinates?.length >= 2 ? roadRoute.coordinates : [pickupCoords, destCoords],
+      color: '#10b981',
+      weight: 4,
+      tooltip: `Delivery Route${roadRoute?.distanceKm ? ` (${roadRoute.distanceKm} km • ~${roadRoute.durationMins}m)` : ''}${donation.reroutedVia ? ` • Via ${donation.reroutedVia}` : ''}`
+    });
+  }
+
+  if (volGps) {
+    trackMarkers.push({
+      id: 'vol',
+      lat: volGps.lat,
+      lng: volGps.lng,
+      color: '#0ea5e9',
+      symbol: '🏍',
+      size: 28,
+      pulse: true,
+      label: donation.assignedVolunteerName || 'Volunteer Courier',
+      sublabel: 'Live GPS Position'
+    });
+  }
 
   return (
     <div className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
@@ -188,14 +281,26 @@ export const DonationDetailPage = ({ donation, onBack }) => {
             </div>
           )}
         </div>
-      ) : donation.foodPhoto ? (
-        /* Standard Food Photo Card before delivery */
+      ) : (Array.isArray(donation.foodPhotos) && donation.foodPhotos.length > 0) || donation.foodPhoto ? (
+        /* Food Photos Card (supports 1–4 photos) before delivery */
         <div className="as-card" style={{ padding: '0', overflow: 'hidden' }}>
-          <img
-            src={donation.foodPhoto}
-            alt="Food item preview"
-            style={{ width: '100%', height: '180px', objectFit: 'cover' }}
-          />
+          {(() => {
+            const photos = Array.isArray(donation.foodPhotos) && donation.foodPhotos.length > 0
+              ? donation.foodPhotos
+              : [donation.foodPhoto];
+            return (
+              <div style={{ display: 'grid', gridTemplateColumns: photos.length === 1 ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: '3px', backgroundColor: '#f1f5f9' }}>
+                {photos.slice(0, 4).map((src, idx) => (
+                  <img
+                    key={idx}
+                    src={src}
+                    alt={`Food item preview ${idx + 1}`}
+                    style={{ width: '100%', height: photos.length === 1 ? '180px' : '125px', objectFit: 'cover' }}
+                  />
+                ))}
+              </div>
+            );
+          })()}
           <div style={{ padding: '10px 14px', fontSize: '12px', color: 'var(--text-secondary)' }}>
             <strong>Handling Notes:</strong> {donation.handlingNotes || 'Standard handling'}
           </div>
@@ -216,6 +321,40 @@ export const DonationDetailPage = ({ donation, onBack }) => {
             Landmark: {donation.pickupLandmark}
           </p>
         )}
+        <p style={{ fontSize: '11px', color: '#0369a1', marginTop: '6px', fontFamily: 'var(--font-family-mono)' }}>
+          📌 Resolved Map Pin: {pickupCoords[0].toFixed(4)}° N, {pickupCoords[1].toFixed(4)}° E
+        </p>
+      </div>
+
+      {/* Live Rescue Route Map */}
+      <div className="as-card" style={{ padding: '10px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
+          <span style={{ fontSize: '13px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <Navigation size={15} style={{ color: '#0ea5e9' }} />
+            <span>Live Rescue Route</span>
+          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            {roadRoute?.distanceKm && (
+              <span style={{ fontSize: '11px', fontWeight: 700, color: '#059669' }}>
+                {roadRoute.distanceKm} km • ~{roadRoute.durationMins}m
+              </span>
+            )}
+            {volGps && (
+              <span style={{ fontSize: '11px', color: '#0284c7', fontWeight: 700 }}>
+                ● Courier GPS Live
+              </span>
+            )}
+          </div>
+        </div>
+        <LeafletMapCanvas
+          height="210px"
+          center={pickupCoords}
+          zoom={14}
+          fitBounds={true}
+          focusKey={`${donation.id || donation.publicReference || 'track'}-${pickupCoords[0].toFixed(3)},${pickupCoords[1].toFixed(3)}-${destCoords ? 'dest' : 'solo'}-${volGps ? 'vol' : 'idle'}`}
+          markers={trackMarkers}
+          polylines={trackLines}
+        />
       </div>
 
       {/* Assigned Volunteer (if active) */}
@@ -254,7 +393,20 @@ export const DonationDetailPage = ({ donation, onBack }) => {
         <h3 style={{ fontSize: '15px', fontWeight: 700, marginBottom: '14px' }}>
           Rescue Activity Timeline
         </h3>
-        <RescueTimeline events={donation.timeline || []} />
+        <RescueTimeline
+          events={
+            Array.isArray(donation.timeline) && donation.timeline.length > 0
+              ? donation.timeline
+              : [
+                  {
+                    status: donation.status || 'SUBMITTED',
+                    timestamp: donation.createdAt || new Date().toISOString(),
+                    actor: `Donor (${donation.donorName || 'Annadata'})`,
+                    note: `Reported ${donation.quantityMeals || 0} meals for rescue at ${donation.pickupAddress || 'pickup location'}.`
+                  }
+                ]
+          }
+        />
       </div>
 
       <Button variant="secondary" block onClick={onBack}>

@@ -5,12 +5,13 @@ import {
   markNotificationRead,
   markAllRead
 } from '../controllers/notificationController.js';
+import { authenticateToken, optionalAuth } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
 
-router.get('/', getNotifications);
-router.post('/', createNotification);
-router.patch('/:id/read', markNotificationRead);
-router.patch('/read-all', markAllRead);
+router.get('/', optionalAuth, getNotifications);
+router.post('/', authenticateToken, createNotification);
+router.patch('/read-all', authenticateToken, markAllRead);
+router.patch('/:id/read', authenticateToken, markNotificationRead);
 
 export default router;

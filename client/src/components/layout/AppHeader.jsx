@@ -56,18 +56,25 @@ export const AppHeader = ({
   // Current persona display details
   const isDonor = activeRole === ROLES.DONOR;
   const isDonorLoggedIn = Boolean(donorUser && donorUser.name && donorUser.isLoggedIn !== false);
+  const isGuest = !isDonorLoggedIn && !isLoggedIn;
 
-  const currentName = isDonor
-    ? (isDonorLoggedIn ? donorUser.name : 'Guest Food Donor')
-    : (isLoggedIn && activeVolunteer?.name ? activeVolunteer.name : 'Guest Volunteer');
+  const currentName = isGuest
+    ? 'Guest Visitor'
+    : isDonor
+      ? donorUser.name
+      : (activeVolunteer?.name || 'Rescuer');
 
-  const currentRoleLabel = isDonor
-    ? (isDonorLoggedIn ? 'Food Donor (Annadata) • Verified' : 'Tap to Login as Donor')
-    : (isLoggedIn ? 'Rescue Volunteer (Annasevak) • Verified' : 'Tap to Login as Volunteer');
+  const currentRoleLabel = isGuest
+    ? 'Exploring Website • Tap to create profile'
+    : isDonor
+      ? 'Food Donor (Annadata) • Verified'
+      : 'Rescue Volunteer (Annasevak) • Verified';
 
-  const avatarInitial = isDonor
-    ? (isDonorLoggedIn ? donorUser.name[0]?.toUpperCase() : 'D')
-    : (isLoggedIn && activeVolunteer?.name ? activeVolunteer.name[0]?.toUpperCase() : 'V');
+  const avatarInitial = isGuest
+    ? 'G'
+    : isDonor
+      ? donorUser.name[0]?.toUpperCase()
+      : (activeVolunteer?.name ? activeVolunteer.name[0]?.toUpperCase() : 'V');
 
   return (
     <header className="mobile-app-header" ref={dropdownRef}>
@@ -247,7 +254,7 @@ export const AppHeader = ({
               Account & Options
             </div>
 
-            {/* Option A: My Profile */}
+            {/* Option A: My Profile / Create Profile */}
             <button
               onClick={() => {
                 setIsDropdownOpen(false);
@@ -256,7 +263,7 @@ export const AppHeader = ({
               className="dropdown-item"
             >
               <User size={16} style={{ color: 'var(--brand-600)' }} />
-              <span>My Profile & Info</span>
+              <span>{isGuest ? 'Create Profile (Donor & Rescuer)' : 'My Profile & Info'}</span>
             </button>
 
             {/* Option B: New Volunteer Registration */}

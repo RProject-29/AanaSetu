@@ -20,14 +20,10 @@ const WORKING_TIMES = [
   'Flexible / On-Call 24x7'
 ];
 
-const PREFERABLE_ROUTES = [
-  'Indiranagar ➔ Domlur ➔ Koramangala ➔ Silk Board',
-  'Whitefield ➔ Marathahalli ➔ Bellandur Corridor',
-  'Shivaji Nagar ➔ Frazer Town ➔ MG Road Corridor',
-  'Jayanagar ➔ JP Nagar ➔ Banashankari Corridor',
-  'Yeshwanthpur ➔ Malleshwaram ➔ Rajajinagar Corridor',
-  'Custom Area Route'
-];
+import { MAHARASHTRA_ROUTE_OPTIONS } from '../../constants/maharashtraCities';
+import { CityRouteSelector } from '../../components/common/CityRouteSelector';
+
+const PREFERABLE_ROUTES = MAHARASHTRA_ROUTE_OPTIONS;
 
 export const EditProfileModal = ({
   isOpen,
@@ -42,7 +38,9 @@ export const EditProfileModal = ({
     age: volunteer?.age || 25,
     gender: volunteer?.gender || 'Prefer not to say',
     workingSuitableTime: volunteer?.workingSuitableTime || WORKING_TIMES[2],
+    city: volunteer?.city || '',
     preferableRoute: volunteer?.preferableRoute || PREFERABLE_ROUTES[0],
+    serviceAreas: volunteer?.serviceAreas || [],
     transportType: volunteer?.transportType || 'Two-Wheeler (with insulated crate)',
     maximumDistanceKm: volunteer?.maximumDistanceKm || 10
   });
@@ -141,21 +139,17 @@ export const EditProfileModal = ({
           </span>
         </div>
 
-        {/* Preferable Route Corridor */}
+        {/* Preferable City, Route Corridor & Available Areas */}
         <div>
-          <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, marginBottom: '4px' }}>
-            Preferable Travel / Delivery Route
-          </label>
-          <select
-            value={formData.preferableRoute}
-            onChange={(e) => setFormData({ ...formData, preferableRoute: e.target.value })}
-          >
-            {PREFERABLE_ROUTES.map(r => (
-              <option key={r} value={r}>{r}</option>
-            ))}
-          </select>
-          <span style={{ fontSize: '11px', color: 'var(--brand-700)', fontWeight: 600, marginTop: '2px', display: 'block' }}>
-            ✓ Admin uses your route corridor to suggest pickup and drop points directly along your commute.
+          <CityRouteSelector
+            initialRoute={formData.preferableRoute}
+            initialServiceAreas={formData.serviceAreas}
+            onChange={({ city, preferableRoute, serviceAreas }) => {
+              setFormData(prev => ({ ...prev, city, preferableRoute, serviceAreas }));
+            }}
+          />
+          <span style={{ fontSize: '11px', color: 'var(--brand-700)', fontWeight: 600, marginTop: '6px', display: 'block' }}>
+            ✓ Admin uses your selected city, route corridor, and areas to suggest pickup and drop points along your commute.
           </span>
         </div>
 
