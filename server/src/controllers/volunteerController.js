@@ -25,29 +25,62 @@ export const updateVolunteerStatus = async (req, res) => {
     const { id } = req.params;
     const { status, notes = '' } = req.body;
 
+    let sanitized;
     if (getDBMode() === 'MONGODB') {
       const vol = await UserModel.findOne(buildIdFilter(id));
       if (!vol) return res.status(404).json({ error: 'Volunteer not found' });
       vol.status = status;
       vol.verificationNotes = notes;
       if (status === 'VERIFIED_ACTIVE') vol.isAvailable = true;
+      else if (status === 'REJECTED' || status === 'SUSPENDED') vol.isAvailable = false;
       await vol.save();
-      const sanitized = sanitizeUser(vol);
-      emitRealtimeEvent('volunteer:updated', sanitized);
-      return res.json(sanitized);
+      sanitized = sanitizeUser(vol);
+    } else {
+      const vol = fileDb.findById('volunteers', id);
+      if (!vol) return res.status(404).json({ error: 'Volunteer not found' });
+
+      const updated = fileDb.update('volunteers', id, {
+        status,
+        verificationNotes: notes,
+        isAvailable:
+          status === 'VERIFIED_ACTIVE'
+            ? true
+            : status === 'REJECTED' || status === 'SUSPENDED'
+            ? false
+            : vol.isAvailable
+      });
+      sanitized = sanitizeUser(updated);
     }
 
-    const vol = fileDb.findById('volunteers', id);
-    if (!vol) return res.status(404).json({ error: 'Volunteer not found' });
-
-    const updated = fileDb.update('volunteers', id, {
-      status,
-      verificationNotes: notes,
-      isAvailable: status === 'VERIFIED_ACTIVE' ? true : vol.isAvailable
-    });
-
-    const sanitized = sanitizeUser(updated);
     emitRealtimeEvent('volunteer:updated', sanitized);
+
+    // Notify the specific volunteer about Admin verification decision
+    const volId = sanitized.id || String(sanitized._id || id);
+    const isApproved = status === 'VERIFIED_ACTIVE';
+    try {
+      const notifPayload = {
+        id: `notif-kyc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        forRole: 'VOLUNTEER',
+        recipientId: volId,
+        volunteerId: volId,
+        title: isApproved ? 'Profile Approved & Verified!' : `Volunteer Account ${status}`,
+        message: isApproved
+          ? 'Admin verified your KYC & profile. You are now active and will receive nearby food rescue alerts!'
+          : `Admin updated your application status to ${status}.${notes ? ` Note: ${notes}` : ''}`,
+        read: false,
+        timestamp: new Date().toISOString()
+      };
+      if (getDBMode() === 'MONGODB') {
+        const n = await NotificationModel.create(notifPayload);
+        emitRealtimeEvent('notification:created', n, 'VOLUNTEER');
+      } else {
+        const n = fileDb.insert('notifications', notifPayload);
+        emitRealtimeEvent('notification:created', n, 'VOLUNTEER');
+      }
+    } catch {
+      // Non-fatal notification error
+    }
+
     res.json(sanitized);
   } catch (err) {
     res.status(500).json({ error: err.message });

@@ -1,6 +1,7 @@
 import { fileDb } from '../data/fileDb.js';
 import { getDBMode } from '../config/db.js';
 import { UserModel } from '../models/User.js';
+import { NotificationModel } from '../models/Notification.js';
 import { buildIdFilter } from '../utils/idQuery.js';
 import {
   hashPassword,
@@ -291,27 +292,47 @@ export const registerVolunteer = async (req, res) => {
       badges: [{ id: 'b0', title: 'Registered Volunteer', icon: '🌱', desc: 'Completed background registration & ID upload' }]
     };
 
+    let createdVol;
     if (getDBMode() === 'MONGODB') {
       const existing = await UserModel.findOne({ username: cleanUser });
       if (existing) {
         return res.status(400).json({ error: 'A volunteer with this username already exists.' });
       }
-      const vol = await UserModel.create(volunteerPayload);
-      const sanitized = sanitizeUser(vol);
-      const token = signToken(sanitized);
-      emitRealtimeEvent('volunteer:updated', sanitized);
-      return res.status(201).json({ success: true, volunteer: sanitized, token });
+      createdVol = await UserModel.create(volunteerPayload);
+    } else {
+      const existing = fileDb.get('volunteers').find(v => v.username && v.username.toLowerCase() === cleanUser.toLowerCase());
+      if (existing) {
+        return res.status(400).json({ error: 'A volunteer with this username already exists.' });
+      }
+      createdVol = fileDb.insert('volunteers', volunteerPayload);
     }
 
-    const existing = fileDb.get('volunteers').find(v => v.username && v.username.toLowerCase() === cleanUser.toLowerCase());
-    if (existing) {
-      return res.status(400).json({ error: 'A volunteer with this username already exists.' });
-    }
-
-    const vol = fileDb.insert('volunteers', volunteerPayload);
-    const sanitized = sanitizeUser(vol);
+    const sanitized = sanitizeUser(createdVol);
     const token = signToken(sanitized);
     emitRealtimeEvent('volunteer:updated', sanitized);
+
+    // Notify Admin Panel about pending KYC verification request
+    try {
+      const notifPayload = {
+        id: `notif-vol-reg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        forRole: 'ADMIN',
+        volunteerId: sanitized.id,
+        title: 'New Volunteer Application (KYC Pending)',
+        message: `${sanitized.name} applied with ${sanitized.idDocumentType || 'Govt ID'}. Verify in Sevak Fleet before they can accept rescues.`,
+        read: false,
+        timestamp: new Date().toISOString()
+      };
+      if (getDBMode() === 'MONGODB') {
+        const n = await NotificationModel.create(notifPayload);
+        emitRealtimeEvent('notification:created', n, 'ADMIN');
+      } else {
+        const n = fileDb.insert('notifications', notifPayload);
+        emitRealtimeEvent('notification:created', n, 'ADMIN');
+      }
+    } catch {
+      // Non-fatal notification error
+    }
+
     res.status(201).json({ success: true, volunteer: sanitized, token });
   } catch (err) {
     res.status(500).json({ error: err.message });

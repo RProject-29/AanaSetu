@@ -603,20 +603,13 @@ export default function App() {
                     onSelectDonation={(d) => setSelectedDonation(d)}
                     onBack={() => setVolunteerTab('home')}
                   />
-                ) : currentVolunteer?.status === VOLUNTEER_STATUS.PENDING ? (
-                  /* Pending Verification State Screen */
+                ) : currentVolunteer?.status !== VOLUNTEER_STATUS.VERIFIED_ACTIVE ? (
+                  /* Admin-Only Approval Gate: blocks PENDING, REJECTED, and SUSPENDED volunteers */
                   <VolunteerPendingPage
                     volunteer={currentVolunteer}
-                    onSimulateAdminApproval={() => {
-                      storageService.updateVolunteerStatus(
-                        currentVolunteer.id,
-                        VOLUNTEER_STATUS.VERIFIED_ACTIVE,
-                        'Verified via instant test simulation'
-                      );
-                    }}
-                    onSwitchToVerified={() => {
-                      storageService.setActiveRole(ROLES.VOLUNTEER, 'vol-01');
-                    }}
+                    onRefreshStatus={() => storageService.syncWithBackend()}
+                    onLogout={handleVolunteerLogout}
+                    onSwitchToDonor={() => handleRoleChange(ROLES.DONOR)}
                   />
                 ) : (
                   /* Verified Volunteer Views */

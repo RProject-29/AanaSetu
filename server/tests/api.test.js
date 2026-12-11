@@ -364,4 +364,56 @@ describe('AnnaSetu Backend Security, API & Expiry Engine', () => {
     const locs = await locsRes.json();
     assert.equal(locs.some(l => l.volunteerId === volunteer.id), false);
   });
+
+  test('Volunteer registration notifies Admin, blocks volunteer self-approval, and notifies volunteer only when Admin approves', async () => {
+    const regRes = await fetch(`${baseUrl}/api/auth/register-volunteer`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: 'vol-kyc-gate-test',
+        name: 'Pending Sevak',
+        username: 'pendingsevak',
+        phone: '+91 97777 66666',
+        password: 'kycpass',
+        status: 'VERIFIED_ACTIVE' // Attempted spoof must be ignored and forced to PENDING
+      })
+    });
+    assert.equal(regRes.status, 201);
+    const { token: volToken, volunteer } = await regRes.json();
+    assert.equal(volunteer.status, 'PENDING');
+    assert.equal(volunteer.isAvailable, false);
+
+    // Server created an Admin notification for this KYC application
+    const adminNotifs = fileDb.get('notifications').filter(n => n.forRole === 'ADMIN' && n.volunteerId === volunteer.id);
+    assert.ok(adminNotifs.length >= 1);
+
+    // Volunteer cannot self-verify
+    const selfVerifyRes = await fetch(`${baseUrl}/api/volunteers/${volunteer.id}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${volToken}` },
+      body: JSON.stringify({ status: 'VERIFIED_ACTIVE' })
+    });
+    assert.equal(selfVerifyRes.status, 403);
+
+    // Admin verifies volunteer -> volunteer receives targeted approval notification
+    const adminRes = await fetch(`${baseUrl}/api/auth/login-admin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: 'admin123' })
+    });
+    const { token: adminToken } = await adminRes.json();
+
+    const approveRes = await fetch(`${baseUrl}/api/volunteers/${volunteer.id}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ status: 'VERIFIED_ACTIVE', notes: 'KYC verified' })
+    });
+    assert.equal(approveRes.status, 200);
+    const approved = await approveRes.json();
+    assert.equal(approved.status, 'VERIFIED_ACTIVE');
+    assert.equal(approved.isAvailable, true);
+
+    const volNotifs = fileDb.get('notifications').filter(n => n.forRole === 'VOLUNTEER' && n.recipientId === volunteer.id);
+    assert.ok(volNotifs.some(n => n.title.includes('Approved')));
+  });
 });

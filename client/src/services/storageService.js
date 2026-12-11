@@ -1116,8 +1116,9 @@ export const storageService = {
 
   registerVolunteer(volunteerData) {
     const list = this.getVolunteers();
-    const id = `vol-${String(list.length + 1).padStart(2, '0')}`;
+    const id = `vol-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
     const newVol = {
+      ...volunteerData,
       id,
       status: VOLUNTEER_STATUS.PENDING,
       completedRescues: 0,
@@ -1131,8 +1132,7 @@ export const storageService = {
       badges: [
         { id: 'b0', title: 'Registered Volunteer', icon: '🌱', desc: 'Completed background registration & ID upload' }
       ],
-      awards: [],
-      ...volunteerData
+      awards: []
     };
     list.push(newVol);
     localStorage.setItem(STORAGE_KEYS.VOLUNTEERS, JSON.stringify(list));
@@ -1140,22 +1140,21 @@ export const storageService = {
     localStorage.setItem(STORAGE_KEYS.ACTIVE_ROLE, ROLES.VOLUNTEER);
     localStorage.setItem(STORAGE_KEYS.VOLUNTEER_LOGGED_IN, 'true');
 
-    // Persist to backend database
+    // Persist to backend database (server also creates Admin KYC notification)
     apiService.registerVolunteer(newVol).then(res => {
       if (res?.token) {
         apiService.setAuthToken('VOLUNTEER', res.token);
         socketService.refreshAuth();
       }
+      this.syncWithBackend();
     }).catch(err => {
       console.warn('[StorageService] Volunteer registration push to API failed:', err.message);
-    });
-
-    // Admin alert for new volunteer verification
-    this.addNotification({
-      forRole: ROLES.ADMIN,
-      title: 'New Volunteer Application',
-      message: `${newVol.name} registered. ID proof: ${newVol.idDocumentType || 'Govt ID'}. Review application to verify.`,
-      volunteerId: id
+      this.addNotification({
+        forRole: ROLES.ADMIN,
+        title: 'New Volunteer Application',
+        message: `${newVol.name} registered. ID proof: ${newVol.idDocumentType || 'Govt ID'}. Review application to verify.`,
+        volunteerId: id
+      });
     });
 
     notifyChange();
@@ -1191,17 +1190,20 @@ export const storageService = {
 
     localStorage.setItem(STORAGE_KEYS.VOLUNTEERS, JSON.stringify(list));
 
-    // Persist to backend database
-    apiService.updateVolunteerStatus(volunteerId, status, notes).catch(err => {
+    // Persist to backend database (server emits targeted VOLUNTEER notification)
+    apiService.updateVolunteerStatus(volunteerId, status, notes).then(() => {
+      this.syncWithBackend();
+    }).catch(err => {
       console.warn('[StorageService] Volunteer status update push to API failed:', err.message);
-    });
-
-    this.addNotification({
-      forRole: ROLES.VOLUNTEER,
-      title: status === VOLUNTEER_STATUS.VERIFIED_ACTIVE ? 'Profile Approved & Verified!' : 'Volunteer Application Update',
-      message: status === VOLUNTEER_STATUS.VERIFIED_ACTIVE
-        ? 'Your volunteer credentials are verified. You can now receive rescue offers!'
-        : `Your application status: ${status}. ${notes}`
+      this.addNotification({
+        forRole: ROLES.VOLUNTEER,
+        recipientId: volunteerId,
+        volunteerId,
+        title: status === VOLUNTEER_STATUS.VERIFIED_ACTIVE ? 'Profile Approved & Verified!' : 'Volunteer Application Update',
+        message: status === VOLUNTEER_STATUS.VERIFIED_ACTIVE
+          ? 'Your volunteer credentials are verified. You can now receive rescue offers!'
+          : `Your application status: ${status}. ${notes}`
+      });
     });
 
     notifyChange();
