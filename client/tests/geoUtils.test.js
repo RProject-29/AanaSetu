@@ -17,12 +17,16 @@ describe('geoUtils Maharashtra coordinate and navigation helpers', () => {
 
   test('resolveLocationCoords matches Maharashtra cities and landmarks', () => {
     const [puneLat, puneLng] = resolveLocationCoords('FC Road, Shivajinagar, Pune, Maharashtra', null, 2);
-    assert.ok(Math.abs(puneLat - 18.5204) < 0.01);
-    assert.ok(Math.abs(puneLng - 73.8567) < 0.01);
+    assert.ok(Math.abs(puneLat - 18.5308) < 0.005);
+    assert.ok(Math.abs(puneLng - 73.8475) < 0.005);
 
     const [dhuleLat, dhuleLng] = resolveLocationCoords('Agra Road, Deopur, Dhule', null, 2);
-    assert.ok(Math.abs(dhuleLat - 20.9042) < 0.01);
-    assert.ok(Math.abs(dhuleLng - 74.7749) < 0.01);
+    assert.ok(Math.abs(dhuleLat - 20.9165) < 0.02);
+    assert.ok(Math.abs(dhuleLng - 74.7695) < 0.02);
+
+    const [phuleLat, phuleLng] = resolveLocationCoords('Near Phule Market, Jalgaon', null, 0);
+    assert.equal(phuleLat, 21.0137);
+    assert.equal(phuleLng, 75.5646);
   });
 
   test('resolveLocationCoords falls back near Maharashtra center for unknown addresses', () => {

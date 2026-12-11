@@ -491,16 +491,57 @@ export const ActiveRescuePage = ({
 
         {/* Step 4: Admin Verification State */}
         {currentStepIndex === 4 && (
-          <div className="as-card" style={{ borderLeft: '4px solid var(--status-urgent-solid)', textAlign: 'center', padding: '16px' }}>
-            <div style={{ color: 'var(--status-urgent-solid)', marginBottom: '6px' }}>
-              <Clock size={28} style={{ margin: '0 auto' }} />
+          <div
+            className="as-card"
+            style={{
+              background: 'linear-gradient(145deg, #0f172a 0%, #1e293b 100%)',
+              border: '1px solid rgba(245, 158, 11, 0.32)',
+              borderLeft: '4px solid #f59e0b',
+              borderRadius: '14px',
+              textAlign: 'center',
+              padding: '20px 18px',
+              boxShadow: '0 10px 26px rgba(15, 23, 42, 0.25)'
+            }}
+          >
+            <div
+              style={{
+                width: '48px',
+                height: '48px',
+                margin: '0 auto 10px',
+                borderRadius: '999px',
+                backgroundColor: 'rgba(245, 158, 11, 0.14)',
+                border: '1px solid rgba(245, 158, 11, 0.38)',
+                color: '#fbbf24',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+              }}
+            >
+              <Clock size={24} />
             </div>
-            <h4 style={{ fontSize: '15px', fontWeight: 700, color: '#f8fafc' }}>
-              Proof Submitted — Awaiting Admin Review
+            <h4 style={{ fontSize: '15.5px', fontWeight: 800, color: '#f8fafc', letterSpacing: '-0.01em' }}>
+              Heartfelt Thanks! Proof Submitted for Admin Review
             </h4>
-            <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-              Your distribution photos and headcount are now with the AnnaSetu verification desk. The rescue will officially close once checked.
+            <p style={{ fontSize: '12.5px', lineHeight: 1.6, color: '#cbd5e1', marginTop: '6px' }}>
+              Thank you for your kindness and selfless effort in delivering {rescue.quantityMeals} meals with care. Your distribution photos and headcount are now with our Admin team — this rescue will be officially marked complete once verified.
             </p>
+            <div
+              style={{
+                marginTop: '12px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '5px 12px',
+                borderRadius: '999px',
+                backgroundColor: 'rgba(16, 185, 129, 0.14)',
+                border: '1px solid rgba(16, 185, 129, 0.32)',
+                color: '#6ee7b7',
+                fontSize: '11px',
+                fontWeight: 700
+              }}
+            >
+              <span>🙏 Your compassion nourished lives today • Awaiting Admin sign-off</span>
+            </div>
           </div>
         )}
       </div>

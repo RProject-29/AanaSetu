@@ -4,7 +4,7 @@ import { DestinationModel } from '../models/Destination.js';
 import { NotificationModel } from '../models/Notification.js';
 import { buildIdFilter } from '../utils/idQuery.js';
 import { emitRealtimeEvent } from '../realtime/socketServer.js';
-import { resolveTextCoords } from '../utils/geoProximity.js';
+import { resolveTextCoords, geocodeAddressLive } from '../utils/geoProximity.js';
 
 export const getDestinations = async (req, res) => {
   try {
@@ -49,8 +49,19 @@ export const addDestination = async (req, res) => {
     const fullQuery = city && !address.toLowerCase().includes(city.toLowerCase())
       ? `${address}, ${city}, Maharashtra`
       : address;
-    const coordTuple = resolveTextCoords(fullQuery, coordinates);
-    const resolvedCoords = coordTuple ? { lat: coordTuple[0], lng: coordTuple[1] } : coordinates;
+    let resolvedCoords = coordinates && typeof coordinates.lat === 'number' && typeof coordinates.lng === 'number'
+      ? coordinates
+      : null;
+    if (!resolvedCoords && !process.env.NODE_TEST_CONTEXT) {
+      const liveHit = await geocodeAddressLive(fullQuery, { city, timeoutMs: 3000 });
+      if (liveHit && typeof liveHit.lat === 'number' && typeof liveHit.lng === 'number') {
+        resolvedCoords = { lat: liveHit.lat, lng: liveHit.lng };
+      }
+    }
+    if (!resolvedCoords) {
+      const coordTuple = resolveTextCoords(fullQuery, coordinates);
+      resolvedCoords = coordTuple ? { lat: coordTuple[0], lng: coordTuple[1] } : coordinates;
+    }
     const peopleEst = Number(estimatedPeopleCount) || Number(capacityMeals) || 50;
 
     const destData = {
@@ -119,6 +130,12 @@ export const updateDestination = async (req, res) => {
     }
     if (req.body.estimatedPeopleCount !== undefined) {
       updates.estimatedPeopleCount = Number(req.body.estimatedPeopleCount) || 50;
+    }
+    if (updates.address && (!updates.coordinates || typeof updates.coordinates.lat !== 'number') && !process.env.NODE_TEST_CONTEXT) {
+      const liveHit = await geocodeAddressLive(updates.address, { city: updates.city || '', timeoutMs: 3000 });
+      if (liveHit && typeof liveHit.lat === 'number' && typeof liveHit.lng === 'number') {
+        updates.coordinates = { lat: liveHit.lat, lng: liveHit.lng };
+      }
     }
 
     if (getDBMode() === 'MONGODB') {

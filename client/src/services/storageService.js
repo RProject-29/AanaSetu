@@ -1079,9 +1079,13 @@ export const storageService = {
     const list = this.getDestinations().filter(d => d.id !== id && d._id !== id);
     localStorage.setItem(STORAGE_KEYS.DESTINATIONS, JSON.stringify(list));
 
-    apiService.deleteDestination(id).catch(err => {
-      console.warn('[StorageService] Destination delete API failed:', err.message);
-    });
+    apiService.deleteDestination(id)
+      .then(() => {
+        this.syncWithBackend();
+      })
+      .catch(err => {
+        console.warn('[StorageService] Destination delete API failed:', err.message);
+      });
 
     notifyChange();
     return list;

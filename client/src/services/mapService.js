@@ -5,33 +5,61 @@ const clientGeocodeCache = new Map();
 const clientRouteCache = new Map();
 
 export const mapService = {
-  async resolveAddressCoords(address, existingCoords = null, offsetSeed = 0) {
+  async resolveAddressDetails(address, existingCoords = null, offsetSeed = 0, city = '') {
     if (existingCoords && typeof existingCoords.lat === 'number' && typeof existingCoords.lng === 'number') {
-      return [existingCoords.lat, existingCoords.lng];
+      return {
+        coords: [existingCoords.lat, existingCoords.lng],
+        displayName: String(address || 'Pinned Location'),
+        source: 'EXISTING_PIN',
+        matchQuality: 'EXACT'
+      };
     }
 
     const clean = String(address || '').trim();
-    if (!clean) return resolveLocationCoords('', null, offsetSeed);
+    if (!clean) {
+      return {
+        coords: resolveLocationCoords('', null, offsetSeed),
+        displayName: 'Maharashtra Center',
+        source: 'DEFAULT_FALLBACK',
+        matchQuality: 'CITY_FALLBACK'
+      };
+    }
 
-    const cacheKey = clean.toLowerCase();
+    const cacheKey = `${clean.toLowerCase()}|${String(city || '').toLowerCase()}`;
     if (clientGeocodeCache.has(cacheKey)) {
       return clientGeocodeCache.get(cacheKey);
     }
 
     try {
-      const res = await apiService.geocodeAddress(clean);
+      const res = await apiService.geocodeAddress(clean, city);
       if (typeof res?.lat === 'number' && typeof res?.lng === 'number') {
-        const coords = [res.lat, res.lng];
-        clientGeocodeCache.set(cacheKey, coords);
-        return coords;
+        const detail = {
+          coords: [res.lat, res.lng],
+          displayName: res.displayName || clean,
+          source: res.source || 'LIVE_GEOCODER',
+          matchQuality: res.matchQuality || 'APPROXIMATE'
+        };
+        if (detail.matchQuality !== 'CITY_FALLBACK') {
+          clientGeocodeCache.set(cacheKey, detail);
+        }
+        return detail;
       }
     } catch {
       // Fallback to local landmark / embedded GPS resolver when offline
     }
 
-    const fallback = resolveLocationCoords(clean, null, offsetSeed);
-    clientGeocodeCache.set(cacheKey, fallback);
-    return fallback;
+    const fallbackCoords = resolveLocationCoords(clean, null, offsetSeed);
+    return {
+      coords: fallbackCoords,
+      displayName: clean,
+      source: 'LOCAL_LANDMARK',
+      matchQuality: 'CITY_FALLBACK'
+    };
+  },
+
+  async resolveAddressCoords(address, existingCoords = null, offsetSeed = 0, city = '') {
+    const detail = await this.resolveAddressDetails(address, existingCoords, offsetSeed, city);
+    return detail.coords;
   },
 
   async fetchRoadRoute(fromCoords, toCoords) {

@@ -3,6 +3,7 @@ import { Button } from '../../components/common/Button';
 import { LeafletMapCanvas } from '../../components/map/LeafletMapCanvas';
 import { MAHARASHTRA_CITIES, MAHARASHTRA_CENTER } from '../../constants/maharashtraCities';
 import { mapService } from '../../services/mapService';
+import { apiService } from '../../services/apiService';
 import { resolveLocationCoords } from '../../utils/geoUtils';
 import {
   Flame,
@@ -14,7 +15,10 @@ import {
   PlayCircle,
   Trash2,
   CheckCircle2,
-  Navigation
+  Navigation,
+  MoreVertical,
+  ChevronDown,
+  X
 } from 'lucide-react';
 
 const HOTSPOT_CATEGORIES = [
@@ -46,8 +50,12 @@ export const NeedHotspotsCommand = ({
   const [approxPeople, setApproxPeople] = useState(75);
   const [notes, setNotes] = useState('');
   const [pinnedCoords, setPinnedCoords] = useState(null);
+  const [pinnedPlaceInfo, setPinnedPlaceInfo] = useState(null);
   const [isLocating, setIsLocating] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [selectedHotspotId, setSelectedHotspotId] = useState('');
+  const [openMenuId, setOpenMenuId] = useState(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [feedback, setFeedback] = useState('');
   const [geocodedMap, setGeocodedMap] = useState({});
 
@@ -60,9 +68,9 @@ export const NeedHotspotsCommand = ({
       for (let i = 0; i < hotspots.length; i++) {
         const hs = hotspots[i];
         const query = hs.city && !(hs.address || '').toLowerCase().includes(hs.city.toLowerCase())
-          ? `${hs.address}, ${hs.city}, Maharashtra`
+          ? `${hs.address}, ${hs.city}`
           : hs.address || hs.name;
-        const coords = await mapService.resolveAddressCoords(query, hs.coordinates, i + 1);
+        const coords = await mapService.resolveAddressCoords(query, hs.coordinates, i + 1, hs.city || '');
         next[hs.id || hs._id] = coords;
       }
       if (active) setGeocodedMap(next);
@@ -74,14 +82,47 @@ export const NeedHotspotsCommand = ({
   }, [hotspots]);
 
   const handleLocateManualPin = async () => {
-    const queryParts = [manualLocation.trim(), activeCityName, 'India'].filter(Boolean);
-    if (queryParts.length < 2 && !manualLocation.trim()) return;
+    const rawAddr = manualLocation.trim();
+    if (!rawAddr && !activeCityName) return;
+    const query = rawAddr
+      ? activeCityName && !rawAddr.toLowerCase().includes(activeCityName.toLowerCase())
+        ? `${rawAddr}, ${activeCityName}`
+        : rawAddr
+      : activeCityName;
     setIsLocating(true);
     try {
-      const [lat, lng] = await mapService.resolveAddressCoords(queryParts.join(', '), null, 1);
-      setPinnedCoords({ lat, lng });
+      const detail = await mapService.resolveAddressDetails(query, null, 0, activeCityName);
+      if (detail?.coords) {
+        setPinnedCoords({ lat: detail.coords[0], lng: detail.coords[1] });
+        setPinnedPlaceInfo({
+          displayName: detail.displayName || query,
+          matchQuality: detail.matchQuality || 'APPROXIMATE'
+        });
+      }
     } finally {
       setIsLocating(false);
+    }
+  };
+
+  const handleMapClickPin = async ({ lat, lng }) => {
+    setPinnedCoords({ lat, lng });
+    setPinnedPlaceInfo({
+      displayName: 'Custom Map Pin (Click adjusted)',
+      matchQuality: 'EXACT'
+    });
+    try {
+      const rev = await apiService.reverseGeocode(lat, lng);
+      if (rev?.displayName) {
+        setPinnedPlaceInfo({
+          displayName: rev.displayName,
+          matchQuality: 'EXACT'
+        });
+        if (!manualLocation.trim()) {
+          setManualLocation(rev.displayName.split(',').slice(0, 3).join(', ').trim());
+        }
+      }
+    } catch {
+      // Keep manual clicked coordinates
     }
   };
 
@@ -93,6 +134,7 @@ export const NeedHotspotsCommand = ({
     setApproxPeople(75);
     setNotes('');
     setPinnedCoords(null);
+    setPinnedPlaceInfo(null);
   };
 
   const handleSaveHotspot = async (e) => {
@@ -102,9 +144,9 @@ export const NeedHotspotsCommand = ({
     let coords = pinnedCoords;
     if (!coords) {
       const q = manualLocation.toLowerCase().includes(activeCityName.toLowerCase())
-        ? `${manualLocation.trim()}, India`
-        : `${manualLocation.trim()}, ${activeCityName}, India`;
-      const [lat, lng] = await mapService.resolveAddressCoords(q, null, 1);
+        ? manualLocation.trim()
+        : `${manualLocation.trim()}, ${activeCityName}`;
+      const [lat, lng] = await mapService.resolveAddressCoords(q, null, 0, activeCityName);
       coords = { lat, lng };
     }
 
@@ -139,8 +181,9 @@ export const NeedHotspotsCommand = ({
   };
 
   const handleStartEdit = (hs) => {
-    const id = hs.id || hs._id;
     setEditingId(id);
+    setOpenMenuId(null);
+    setConfirmDeleteId(null);
     const knownCity = MAHARASHTRA_CITIES.some(c => c.id !== 'ALL' && c.id.toLowerCase() === (hs.city || '').toLowerCase());
     if (knownCity) {
       setCityChoice(MAHARASHTRA_CITIES.find(c => c.id.toLowerCase() === hs.city.toLowerCase()).id);
@@ -321,6 +364,7 @@ export const NeedHotspotsCommand = ({
                   onChange={(e) => {
                     setManualLocation(e.target.value);
                     setPinnedCoords(null);
+                    setPinnedPlaceInfo(null);
                   }}
                   style={{ flex: 1, fontSize: '12.5px', minWidth: 0 }}
                 />
@@ -336,10 +380,23 @@ export const NeedHotspotsCommand = ({
                 </Button>
               </div>
               {pinnedCoords && (
-                <div className="cyber-mono" style={{ fontSize: '10px', color: '#34d399', marginTop: '4px' }}>
-                  📌 Hotspot Pinned: {pinnedCoords.lat.toFixed(4)}° N, {pinnedCoords.lng.toFixed(4)}° E
+                <div
+                  className="cyber-mono"
+                  style={{
+                    fontSize: '10px',
+                    color: pinnedPlaceInfo?.matchQuality === 'CITY_FALLBACK' ? '#fbbf24' : '#34d399',
+                    marginTop: '4px',
+                    lineHeight: 1.4
+                  }}
+                >
+                  📌 Pinned: {pinnedCoords.lat.toFixed(4)}° N, {pinnedCoords.lng.toFixed(4)}° E
+                  {pinnedPlaceInfo?.displayName ? ` • ${pinnedPlaceInfo.displayName}` : ''}
+                  {pinnedPlaceInfo?.matchQuality === 'CITY_FALLBACK' ? ' (Approx city area — click map to adjust)' : ''}
                 </div>
               )}
+              <div style={{ fontSize: '10.5px', color: '#94a3b8', marginTop: '4px' }}>
+                Tip: Click 📌 Pin after typing an address, or click directly anywhere on the map to move the pin.
+              </div>
             </div>
 
             {/* Step 4: Approximate People Count */}
@@ -438,21 +495,154 @@ export const NeedHotspotsCommand = ({
             <LeafletMapCanvas
               height="290px"
               center={mapCenter}
-              zoom={pinnedCoords || filterCity !== 'ALL' || activeCityName ? 13 : 7}
-              fitBounds={visibleHotspots.length >= 2}
-              focusKey={`hotspots-${filterCity}-${activeCityName}-${pinnedCoords?.lat || ''}-${visibleHotspots.length}`}
+              zoom={pinnedCoords ? 15 : filterCity !== 'ALL' || activeCityName ? 13 : 7}
+              fitBounds={visibleHotspots.length >= 2 && !pinnedCoords}
+              focusKey={`hotspots-${filterCity}-${activeCityName}-${pinnedCoords?.lat || ''}-${pinnedCoords?.lng || ''}-${visibleHotspots.length}`}
               markers={mapMarkers}
+              onMapClick={handleMapClickPin}
               darkTheme
             />
           </div>
 
           <div className="cyber-panel" style={{ padding: '12px' }}>
-            <div className="cyber-panel-header">
+            <div className="cyber-panel-header" style={{ flexWrap: 'wrap', gap: '8px' }}>
               <span className="cyber-panel-title">
                 <Users size={14} style={{ color: '#fbbf24' }} />
                 Active Need Hotspots Visible to Volunteers ({visibleHotspots.length})
               </span>
             </div>
+
+            {/* Hotspot Quick Selector Dropdown with Edit & Delete */}
+            {hotspots.length > 0 && (
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  gap: '8px',
+                  padding: '10px',
+                  marginBottom: '12px',
+                  borderRadius: '10px',
+                  backgroundColor: '#071020',
+                  border: '1px solid #1e3252'
+                }}
+              >
+                <div style={{ flex: '1 1 220px', minWidth: 0 }}>
+                  <label style={{ display: 'block', fontSize: '10.5px', fontWeight: 700, color: '#94a3b8', marginBottom: '4px' }}>
+                    Quick Select Hotspot (Edit / Remove)
+                  </label>
+                  <select
+                    value={selectedHotspotId}
+                    onChange={(e) => {
+                      setSelectedHotspotId(e.target.value);
+                      setConfirmDeleteId(null);
+                      const chosen = hotspots.find(h => (h.id || h._id) === e.target.value);
+                      if (chosen?.coordinates?.lat && chosen?.coordinates?.lng) {
+                        setPinnedCoords(chosen.coordinates);
+                        setPinnedPlaceInfo({ displayName: `${chosen.name} (${chosen.address})`, matchQuality: 'EXACT' });
+                      }
+                    }}
+                    style={{ width: '100%', fontSize: '12px' }}
+                  >
+                    <option value="">-- Choose a marked hotspot from list --</option>
+                    {hotspots.map(hs => {
+                      const hsId = hs.id || hs._id;
+                      const cnt = Number(hs.estimatedPeopleCount || hs.capacityMeals) || 50;
+                      return (
+                        <option key={hsId} value={hsId}>
+                          🔥 {hs.name} — {hs.city || 'Maharashtra'} (~{cnt} people){hs.active === false ? ' [PAUSED]' : ''}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+
+                {(() => {
+                  const chosen = hotspots.find(h => (h.id || h._id) === selectedHotspotId);
+                  if (!chosen) return null;
+                  const chosenId = chosen.id || chosen._id;
+                  const chosenActive = chosen.active !== false;
+                  const isConfirming = confirmDeleteId === `dropdown:${chosenId}`;
+                  return (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', paddingTop: '16px' }}>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        icon={Edit3}
+                        onClick={() => handleStartEdit(chosen)}
+                        style={{ fontSize: '11px', padding: '5px 10px' }}
+                      >
+                        Edit Hotspot
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        icon={chosenActive ? PauseCircle : PlayCircle}
+                        onClick={() => onUpdateDestination && onUpdateDestination(chosenId, { active: !chosenActive })}
+                        style={{ fontSize: '11px', padding: '5px 10px' }}
+                      >
+                        {chosenActive ? 'Pause' : 'Activate'}
+                      </Button>
+                      {!isConfirming ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          icon={Trash2}
+                          onClick={() => setConfirmDeleteId(`dropdown:${chosenId}`)}
+                          style={{
+                            fontSize: '11px',
+                            padding: '5px 10px',
+                            color: '#f87171',
+                            borderColor: 'rgba(239, 68, 68, 0.45)',
+                            backgroundColor: 'rgba(239, 68, 68, 0.08)'
+                          }}
+                        >
+                          Remove Hotspot
+                        </Button>
+                      ) : (
+                        <>
+                          <Button
+                            type="button"
+                            size="sm"
+                            icon={Trash2}
+                            onClick={() => {
+                              if (onDeleteDestination) onDeleteDestination(chosenId);
+                              if (editingId === chosenId) resetForm();
+                              setSelectedHotspotId('');
+                              setConfirmDeleteId(null);
+                              setFeedback(`✓ Removed hotspot "${chosen.name}".`);
+                              setTimeout(() => setFeedback(''), 5000);
+                            }}
+                            style={{
+                              fontSize: '11px',
+                              padding: '5px 10px',
+                              backgroundColor: '#dc2626',
+                              borderColor: '#ef4444',
+                              color: '#ffffff'
+                            }}
+                          >
+                            Confirm Delete
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            icon={X}
+                            onClick={() => setConfirmDeleteId(null)}
+                            style={{ fontSize: '11px', padding: '5px 8px' }}
+                          >
+                            Cancel
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
 
             {visibleHotspots.length === 0 ? (
               <div style={{ padding: '24px 12px', textAlign: 'center', borderRadius: '10px', border: '1px dashed #1e3252' }}>
@@ -469,11 +659,14 @@ export const NeedHotspotsCommand = ({
                   const id = hs.id || hs._id;
                   const isActive = hs.active !== false;
                   const count = Number(hs.estimatedPeopleCount || hs.capacityMeals) || 50;
+                  const isMenuOpen = openMenuId === id;
+                  const isConfirmingCard = confirmDeleteId === `card:${id}`;
                   return (
                     <div
                       key={id}
                       className="as-card as-card-elevated"
                       style={{
+                        position: 'relative',
                         display: 'flex',
                         flexDirection: 'column',
                         gap: '7px',
@@ -482,7 +675,7 @@ export const NeedHotspotsCommand = ({
                       }}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '6px' }}>
-                        <div>
+                        <div style={{ minWidth: 0, flex: 1 }}>
                           <h4 style={{ fontSize: '13.5px', fontWeight: 800, color: '#f8fafc', margin: 0 }}>
                             🔥 {hs.name}
                           </h4>
@@ -490,19 +683,136 @@ export const NeedHotspotsCommand = ({
                             {hs.city ? `${hs.city} • ` : ''}{hs.type}
                           </span>
                         </div>
-                        <span
-                          className="cyber-mono"
-                          style={{
-                            fontSize: '10px',
-                            fontWeight: 800,
-                            padding: '2px 7px',
-                            borderRadius: '999px',
-                            backgroundColor: isActive ? 'rgba(249, 115, 22, 0.2)' : 'rgba(100, 116, 139, 0.2)',
-                            color: isActive ? '#fb923c' : '#94a3b8'
-                          }}
-                        >
-                          ~{count} PEOPLE
-                        </span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '5px', position: 'relative' }}>
+                          <span
+                            className="cyber-mono"
+                            style={{
+                              fontSize: '10px',
+                              fontWeight: 800,
+                              padding: '2px 7px',
+                              borderRadius: '999px',
+                              backgroundColor: isActive ? 'rgba(249, 115, 22, 0.2)' : 'rgba(100, 116, 139, 0.2)',
+                              color: isActive ? '#fb923c' : '#94a3b8'
+                            }}
+                          >
+                            ~{count} PEOPLE
+                          </span>
+
+                          {/* Per-card Dropdown Menu (Edit / Pause / Delete) */}
+                          <button
+                            type="button"
+                            title="Hotspot Options (Edit / Delete)"
+                            onClick={() => {
+                              setOpenMenuId(isMenuOpen ? null : id);
+                              setConfirmDeleteId(null);
+                            }}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '2px',
+                              padding: '3px 6px',
+                              borderRadius: '6px',
+                              border: '1px solid #1e3252',
+                              backgroundColor: isMenuOpen ? '#1e293b' : '#0b1426',
+                              color: '#cbd5e1',
+                              fontSize: '11px',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            <MoreVertical size={13} />
+                            <ChevronDown size={11} />
+                          </button>
+
+                          {isMenuOpen && (
+                            <div
+                              style={{
+                                position: 'absolute',
+                                top: '100%',
+                                right: 0,
+                                marginTop: '4px',
+                                minWidth: '150px',
+                                backgroundColor: '#0b1426',
+                                border: '1px solid #334155',
+                                borderRadius: '8px',
+                                boxShadow: '0 10px 24px rgba(0,0,0,0.45)',
+                                zIndex: 30,
+                                overflow: 'hidden'
+                              }}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => handleStartEdit(hs)}
+                                style={{
+                                  width: '100%',
+                                  padding: '8px 10px',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '7px',
+                                  fontSize: '11.5px',
+                                  fontWeight: 600,
+                                  color: '#e2e8f0',
+                                  backgroundColor: 'transparent',
+                                  border: 'none',
+                                  borderBottom: '1px solid #1e293b',
+                                  cursor: 'pointer',
+                                  textAlign: 'left'
+                                }}
+                              >
+                                <Edit3 size={13} style={{ color: '#38bdf8' }} />
+                                <span>Edit Hotspot</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (onUpdateDestination) onUpdateDestination(id, { active: !isActive });
+                                  setOpenMenuId(null);
+                                }}
+                                style={{
+                                  width: '100%',
+                                  padding: '8px 10px',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '7px',
+                                  fontSize: '11.5px',
+                                  fontWeight: 600,
+                                  color: '#e2e8f0',
+                                  backgroundColor: 'transparent',
+                                  border: 'none',
+                                  borderBottom: '1px solid #1e293b',
+                                  cursor: 'pointer',
+                                  textAlign: 'left'
+                                }}
+                              >
+                                {isActive ? <PauseCircle size={13} style={{ color: '#fbbf24' }} /> : <PlayCircle size={13} style={{ color: '#34d399' }} />}
+                                <span>{isActive ? 'Pause Zone' : 'Activate Zone'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  setConfirmDeleteId(`card:${id}`);
+                                }}
+                                style={{
+                                  width: '100%',
+                                  padding: '8px 10px',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '7px',
+                                  fontSize: '11.5px',
+                                  fontWeight: 700,
+                                  color: '#f87171',
+                                  backgroundColor: 'rgba(239, 68, 68, 0.08)',
+                                  border: 'none',
+                                  cursor: 'pointer',
+                                  textAlign: 'left'
+                                }}
+                              >
+                                <Trash2 size={13} />
+                                <span>Delete Hotspot</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       </div>
 
                       <p style={{ fontSize: '11.5px', color: '#cbd5e1', margin: 0 }}>
@@ -516,7 +826,7 @@ export const NeedHotspotsCommand = ({
                         </p>
                       )}
 
-                      <div style={{ display: 'flex', gap: '6px', paddingTop: '8px', borderTop: '1px solid #162642', marginTop: 'auto' }}>
+                      <div style={{ display: 'flex', gap: '6px', paddingTop: '8px', borderTop: '1px solid #162642', marginTop: 'auto', flexWrap: 'wrap' }}>
                         <Button variant="outline" size="sm" icon={Edit3} onClick={() => handleStartEdit(hs)} style={{ flex: 1, fontSize: '11px', padding: '4px 8px' }}>
                           Edit
                         </Button>
@@ -529,17 +839,53 @@ export const NeedHotspotsCommand = ({
                         >
                           {isActive ? 'Pause' : 'Activate'}
                         </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          icon={Trash2}
-                          onClick={() => {
-                            if (window.confirm(`Remove hotspot "${hs.name}"?`) && onDeleteDestination) {
-                              onDeleteDestination(id);
-                            }
-                          }}
-                          style={{ fontSize: '11px', padding: '4px 8px', color: '#f87171', borderColor: 'rgba(239, 68, 68, 0.35)' }}
-                        />
+                        {!isConfirmingCard ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            icon={Trash2}
+                            onClick={() => {
+                              setOpenMenuId(null);
+                              setConfirmDeleteId(`card:${id}`);
+                            }}
+                            style={{ fontSize: '11px', padding: '4px 8px', color: '#f87171', borderColor: 'rgba(239, 68, 68, 0.4)' }}
+                          >
+                            Remove
+                          </Button>
+                        ) : (
+                          <>
+                            <Button
+                              size="sm"
+                              icon={Trash2}
+                              onClick={() => {
+                                if (onDeleteDestination) onDeleteDestination(id);
+                                if (editingId === id) resetForm();
+                                if (selectedHotspotId === id) setSelectedHotspotId('');
+                                setConfirmDeleteId(null);
+                                setFeedback(`✓ Removed hotspot "${hs.name}".`);
+                                setTimeout(() => setFeedback(''), 5000);
+                              }}
+                              style={{
+                                fontSize: '11px',
+                                padding: '4px 8px',
+                                backgroundColor: '#dc2626',
+                                borderColor: '#ef4444',
+                                color: '#ffffff'
+                              }}
+                            >
+                              Confirm
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              icon={X}
+                              onClick={() => setConfirmDeleteId(null)}
+                              style={{ fontSize: '11px', padding: '4px 7px' }}
+                            >
+                              Cancel
+                            </Button>
+                          </>
+                        )}
                       </div>
                     </div>
                   );

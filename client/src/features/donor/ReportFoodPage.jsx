@@ -22,6 +22,7 @@ import {
 import { storageService } from '../../services/storageService';
 import { apiService } from '../../services/apiService';
 import { mapService } from '../../services/mapService';
+import { LeafletMapCanvas } from '../../components/map/LeafletMapCanvas';
 import { MAHARASHTRA_CITIES } from '../../constants/maharashtraCities';
 import { compressImageFile } from '../../utils/imageCompressor';
 
@@ -81,6 +82,7 @@ export const ReportFoodPage = ({ onBack, onSubmitSuccess, onRequireAuth, onTrack
   const [cameraError, setCameraError] = useState('');
   const [isLocating, setIsLocating] = useState(false);
   const [isPinningManual, setIsPinningManual] = useState(false);
+  const [pinMatchMeta, setPinMatchMeta] = useState(null);
   const [liveLocationAttached, setLiveLocationAttached] = useState(false);
   const [locationError, setLocationError] = useState('');
   const [pickupCity, setPickupCity] = useState(currentDonor?.city || '');
@@ -182,21 +184,43 @@ export const ReportFoodPage = ({ onBack, onSubmitSuccess, onRequireAuth, onTrack
     setLocationError('');
     setIsPinningManual(true);
     try {
-      const [lat, lng] = await mapService.resolveAddressCoords(query, null, 1);
-      setFormData(prev => ({
-        ...prev,
-        pickupAddress: prev.pickupAddress?.trim() || `${cityVal}, Maharashtra`,
-        pickupCoordinates: { lat, lng }
-      }));
-      setLiveLocationAttached(false);
+      const detail = await mapService.resolveAddressDetails(query, null, 0, cityVal);
+      if (detail?.coords) {
+        const [lat, lng] = detail.coords;
+        setFormData(prev => ({
+          ...prev,
+          pickupAddress: prev.pickupAddress?.trim() || `${cityVal}, Maharashtra`,
+          pickupCoordinates: { lat, lng }
+        }));
+        setPinMatchMeta({
+          displayName: detail.displayName || query,
+          matchQuality: detail.matchQuality || 'APPROXIMATE'
+        });
+        setLiveLocationAttached(false);
+      }
     } finally {
       setIsPinningManual(false);
+    }
+  };
+
+  const handleAdjustDonorPinOnMap = async ({ lat, lng }) => {
+    setFormData(prev => ({ ...prev, pickupCoordinates: { lat, lng } }));
+    setPinMatchMeta({ displayName: 'Adjusted directly on map', matchQuality: 'EXACT' });
+    setLiveLocationAttached(false);
+    try {
+      const rev = await apiService.reverseGeocode(lat, lng);
+      if (rev?.displayName) {
+        setPinMatchMeta({ displayName: rev.displayName, matchQuality: 'EXACT' });
+      }
+    } catch {
+      // Keep coordinates even if reverse lookup fails
     }
   };
 
   const handleEnableManualEntry = () => {
     setLocationError('');
     setLiveLocationAttached(false);
+    setPinMatchMeta(null);
     setFormData(prev => ({ ...prev, pickupCoordinates: null }));
     setTimeout(() => {
       pickupAddressRef.current?.focus();
@@ -343,7 +367,7 @@ export const ReportFoodPage = ({ onBack, onSubmitSuccess, onRequireAuth, onTrack
 
     let coords = formData.pickupCoordinates;
     if (!coords && normalizedAddress) {
-      const [lat, lng] = await mapService.resolveAddressCoords(normalizedAddress, null, 1);
+      const [lat, lng] = await mapService.resolveAddressCoords(normalizedAddress, null, 0, pickupCity);
       coords = { lat, lng };
     }
 
@@ -785,13 +809,14 @@ export const ReportFoodPage = ({ onBack, onSubmitSuccess, onRequireAuth, onTrack
               onChange={(e) => {
                 setLiveLocationAttached(false);
                 setLocationError('');
+                setPinMatchMeta(null);
                 setFormData({
                   ...formData,
                   pickupAddress: e.target.value,
                   pickupCoordinates: null
                 });
               }}
-              placeholder="Enter exact Street, Hall / Building, Area & City (e.g. Shivaji Nagar, Jalgaon)"
+              placeholder="Enter exact Street, Hall / Building, Area & City (e.g. Phule Market, Jalgaon)"
               style={{ fontSize: '13px', width: '100%', boxSizing: 'border-box' }}
             />
             <input
@@ -804,8 +829,45 @@ export const ReportFoodPage = ({ onBack, onSubmitSuccess, onRequireAuth, onTrack
           </div>
 
           {formData.pickupCoordinates && (
-            <div style={{ marginTop: '6px', fontSize: '11px', color: '#047857', fontWeight: 600 }}>
-              📌 Map Pin Attached: {formData.pickupCoordinates.lat.toFixed(4)}° N, {formData.pickupCoordinates.lng.toFixed(4)}° E
+            <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <div
+                style={{
+                  fontSize: '11px',
+                  color: pinMatchMeta?.matchQuality === 'CITY_FALLBACK' ? '#b45309' : '#047857',
+                  fontWeight: 600,
+                  lineHeight: 1.4
+                }}
+              >
+                📌 Map Pin Attached: {formData.pickupCoordinates.lat.toFixed(4)}° N, {formData.pickupCoordinates.lng.toFixed(4)}° E
+                {pinMatchMeta?.displayName ? ` • ${pinMatchMeta.displayName}` : ''}
+                {pinMatchMeta?.matchQuality === 'CITY_FALLBACK' ? ' (City center approx — tap map below to fine-tune)' : ''}
+              </div>
+              <div style={{ borderRadius: '8px', overflow: 'hidden', border: '1px solid #E2E8F0' }}>
+                <LeafletMapCanvas
+                  height="145px"
+                  center={[formData.pickupCoordinates.lat, formData.pickupCoordinates.lng]}
+                  zoom={15}
+                  fitBounds={false}
+                  focusKey={`donor-pin-${formData.pickupCoordinates.lat.toFixed(4)}-${formData.pickupCoordinates.lng.toFixed(4)}`}
+                  onMapClick={handleAdjustDonorPinOnMap}
+                  markers={[
+                    {
+                      id: 'donor-pickup-preview',
+                      lat: formData.pickupCoordinates.lat,
+                      lng: formData.pickupCoordinates.lng,
+                      color: '#f59e0b',
+                      symbol: '🍱',
+                      size: 30,
+                      pulse: true,
+                      label: 'Pickup Location Pin',
+                      sublabel: formData.pickupAddress || 'Tap anywhere on map to move pin'
+                    }
+                  ]}
+                />
+              </div>
+              <span style={{ fontSize: '10.5px', color: 'var(--text-tertiary)' }}>
+                Tap anywhere on the map to fine-tune the exact pickup point for volunteers.
+              </span>
             </div>
           )}
         </div>

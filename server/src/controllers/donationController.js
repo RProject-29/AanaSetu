@@ -6,7 +6,7 @@ import { DestinationModel } from '../models/Destination.js';
 import { NotificationModel } from '../models/Notification.js';
 import { buildIdFilter } from '../utils/idQuery.js';
 import { emitRealtimeEvent, getLiveVolunteerLocations } from '../realtime/socketServer.js';
-import { findVolunteersNearDonation, resolveTextCoords, haversineKm } from '../utils/geoProximity.js';
+import { findVolunteersNearDonation, resolveTextCoords, geocodeAddressLive, haversineKm } from '../utils/geoProximity.js';
 
 const persistRoleNotification = async (notif) => {
   try {
@@ -135,12 +135,24 @@ export const createDonation = async (req, res) => {
       normalizedPhotos.push(primaryPhoto);
     }
 
-    const resolvedCoordsTuple = resolveTextCoords(pickupAddress, pickupCoordinates);
-    const normalizedCoords = resolvedCoordsTuple
-      ? { lat: resolvedCoordsTuple[0], lng: resolvedCoordsTuple[1] }
-      : (pickupCoordinates && typeof pickupCoordinates.lat === 'number' && typeof pickupCoordinates.lng === 'number'
-          ? pickupCoordinates
-          : undefined);
+    let normalizedCoords =
+      pickupCoordinates && typeof pickupCoordinates.lat === 'number' && typeof pickupCoordinates.lng === 'number'
+        ? pickupCoordinates
+        : undefined;
+
+    if (!normalizedCoords && !process.env.NODE_TEST_CONTEXT) {
+      const liveHit = await geocodeAddressLive(pickupAddress, { timeoutMs: 3000 });
+      if (liveHit && typeof liveHit.lat === 'number' && typeof liveHit.lng === 'number') {
+        normalizedCoords = { lat: liveHit.lat, lng: liveHit.lng };
+      }
+    }
+
+    if (!normalizedCoords) {
+      const resolvedCoordsTuple = resolveTextCoords(pickupAddress, pickupCoordinates);
+      if (resolvedCoordsTuple) {
+        normalizedCoords = { lat: resolvedCoordsTuple[0], lng: resolvedCoordsTuple[1] };
+      }
+    }
 
     const donationId = id || `AS-2026-${Math.floor(100 + Math.random() * 900)}`;
     const publicReference = incomingRef || donationId.replace('2026-', '') || `AS-${Math.floor(100 + Math.random() * 900)}`;

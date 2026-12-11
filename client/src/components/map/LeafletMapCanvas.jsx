@@ -50,7 +50,8 @@ export const LeafletMapCanvas = ({
   polylines = [],
   darkTheme = false,
   fitBounds = true,
-  focusKey = ''
+  focusKey = '',
+  onMapClick = null
 }) => {
   const googleApiKey =
     (typeof window !== 'undefined' && window.localStorage.getItem('annasetu_google_maps_key')) ||
@@ -61,6 +62,8 @@ export const LeafletMapCanvas = ({
   const [tileMode, setTileMode] = useState(darkTheme ? 'GOOGLE_STREETS' : 'GOOGLE_STREETS');
   const [gpsMarker, setGpsMarker] = useState(null);
   const lastCameraKeyRef = useRef('');
+  const onMapClickRef = useRef(onMapClick);
+  onMapClickRef.current = onMapClick;
 
   const containerRef = useRef(null);
   const mapRef = useRef(null);
@@ -81,6 +84,12 @@ export const LeafletMapCanvas = ({
     layerGroupRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
     lastCameraKeyRef.current = '';
+
+    map.on('click', (ev) => {
+      if (typeof onMapClickRef.current === 'function' && ev?.latlng) {
+        onMapClickRef.current({ lat: ev.latlng.lat, lng: ev.latlng.lng });
+      }
+    });
 
     return () => {
       map.remove();
@@ -268,7 +277,8 @@ export const LeafletMapCanvas = ({
           width: '100%',
           height: '100%',
           backgroundColor: darkTheme ? '#0f172a' : '#e2e8f0',
-          zIndex: 1
+          zIndex: 1,
+          cursor: onMapClick ? 'crosshair' : 'grab'
         }}
       />
 

@@ -339,8 +339,9 @@ export const apiService = {
   },
 
   // Live Maps, Geocoding & Routing
-  async geocodeAddress(query) {
-    const res = await fetch(`${getApiBase()}/maps/geocode?q=${encodeURIComponent(query)}`);
+  async geocodeAddress(query, city = '') {
+    const cityParam = city ? `&city=${encodeURIComponent(city)}` : '';
+    const res = await fetch(`${getApiBase()}/maps/geocode?q=${encodeURIComponent(query)}${cityParam}`);
     return handleResponse(res);
   },
 

@@ -1,4 +1,5 @@
 import { recordVolunteerLocation, getLiveVolunteerLocations } from '../realtime/socketServer.js';
+import { geocodeAddressLive } from '../utils/geoProximity.js';
 
 const geocodeCache = new Map();
 const routeCache = new Map();
@@ -18,58 +19,14 @@ const haversineKm = (lat1, lng1, lat2, lng2) => {
 export const geocodeAddress = async (req, res) => {
   try {
     const q = String(req.query.q || '').trim();
+    const city = String(req.query.city || '').trim();
     if (!q) {
       return res.status(400).json({ error: 'Query parameter q is required.' });
     }
 
-    const cacheKey = q.toLowerCase();
-    if (geocodeCache.has(cacheKey)) {
-      return res.json(geocodeCache.get(cacheKey));
-    }
-
-    const googleKey = process.env.GOOGLE_MAPS_API_KEY;
-    if (googleKey) {
-      const gRes = await fetch(
-        `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(q)}&key=${encodeURIComponent(googleKey)}`,
-        { signal: AbortSignal.timeout(4500) }
-      );
-      if (gRes.ok) {
-        const gData = await gRes.json();
-        const first = gData.results?.[0];
-        if (first?.geometry?.location) {
-          const result = {
-            lat: first.geometry.location.lat,
-            lng: first.geometry.location.lng,
-            displayName: first.formatted_address,
-            source: 'GOOGLE_MAPS'
-          };
-          geocodeCache.set(cacheKey, result);
-          return res.json(result);
-        }
-      }
-    }
-
-    const nomUrl = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`;
-    const nomRes = await fetch(nomUrl, {
-      headers: {
-        'User-Agent': 'AnnaSetu-FoodRescue/1.0 (contact@annasetu.org)',
-        Accept: 'application/json'
-      },
-      signal: AbortSignal.timeout(4500)
-    });
-
-    if (nomRes.ok) {
-      const items = await nomRes.json();
-      if (Array.isArray(items) && items.length > 0) {
-        const result = {
-          lat: parseFloat(items[0].lat),
-          lng: parseFloat(items[0].lon),
-          displayName: items[0].display_name,
-          source: 'OSM_NOMINATIM'
-        };
-        geocodeCache.set(cacheKey, result);
-        return res.json(result);
-      }
+    const result = await geocodeAddressLive(q, { city });
+    if (result && typeof result.lat === 'number' && typeof result.lng === 'number') {
+      return res.json(result);
     }
 
     res.status(404).json({ error: 'Location not found via live geocoding.' });

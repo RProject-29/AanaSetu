@@ -92,6 +92,7 @@ export const AdminDashboard = ({
   const [verifyingVolunteer, setVerifyingVolunteer] = useState(null);
   const [isAddDestModalOpen, setIsAddDestModalOpen] = useState(false);
   const [editingDestination, setEditingDestination] = useState(null);
+  const [confirmDeleteDestId, setConfirmDeleteDestId] = useState(null);
 
   // Live IST telemetry clock (1s)
   useEffect(() => {
@@ -1775,17 +1776,39 @@ export const AdminDashboard = ({
                         >
                           {isActive ? 'Pause' : 'Activate'}
                         </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          icon={Trash2}
-                          onClick={() => {
-                            if (window.confirm(`Remove shelter "${d.name}"?`)) {
-                              storageService.deleteDestination(destId);
-                            }
-                          }}
-                          style={{ fontSize: '11px', padding: '4px 8px', color: '#f87171', borderColor: 'rgba(239, 68, 68, 0.35)' }}
-                        />
+                        {confirmDeleteDestId !== destId ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            icon={Trash2}
+                            onClick={() => setConfirmDeleteDestId(destId)}
+                            style={{ fontSize: '11px', padding: '4px 8px', color: '#f87171', borderColor: 'rgba(239, 68, 68, 0.35)' }}
+                          >
+                            Remove
+                          </Button>
+                        ) : (
+                          <>
+                            <Button
+                              size="sm"
+                              icon={Trash2}
+                              onClick={() => {
+                                storageService.deleteDestination(destId);
+                                setConfirmDeleteDestId(null);
+                              }}
+                              style={{ fontSize: '11px', padding: '4px 8px', backgroundColor: '#dc2626', borderColor: '#ef4444', color: '#ffffff' }}
+                            >
+                              Confirm
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setConfirmDeleteDestId(null)}
+                              style={{ fontSize: '11px', padding: '4px 7px' }}
+                            >
+                              Cancel
+                            </Button>
+                          </>
+                        )}
                       </div>
                     </div>
                   );

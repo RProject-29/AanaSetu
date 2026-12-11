@@ -1,26 +1,70 @@
-// Server-side Geo & Volunteer Route-Proximity Matching Helper
+// Server-side Geo, Live Geocoding & Volunteer Route-Proximity Matching Helper
+
+const MAHARASHTRA_SUB_LOCALITIES = [
+  // Jalgaon specific hubs & neighborhoods
+  { keywords: ['phule market', 'golani market', 'mg road jalgaon', 'mahatma gandhi road jalgaon'], lat: 21.0137, lng: 75.5646, label: 'Phule / Golani Market, Jalgaon' },
+  { keywords: ['jalgaon railway', 'jalgaon junction', 'railway station jalgaon', 'railway station, jalgaon'], lat: 21.0180, lng: 75.5633, label: 'Jalgaon Junction Railway Station' },
+  { keywords: ['bus stand jalgaon', 'new bus stand jalgaon', 'cbs jalgaon'], lat: 21.0062, lng: 75.5641, label: 'New Bus Stand, Jalgaon' },
+  { keywords: ['akashwani', 'akashvani'], lat: 20.9989, lng: 75.5615, label: 'Akashwani Chowk, Jalgaon' },
+  { keywords: ['ajanta chaufuli', 'ajanta chowk'], lat: 21.0042, lng: 75.5735, label: 'Ajanta Chaufuli, Jalgaon' },
+  { keywords: ['ganpati nagar jalgaon', 'ganpati hospital jalgaon'], lat: 20.9996, lng: 75.5601, label: 'Ganpati Nagar, Jalgaon' },
+  { keywords: ['shivaji nagar jalgaon', 'shivaji nagar, jalgaon'], lat: 21.0173, lng: 75.5667, label: 'Shivaji Nagar, Jalgaon' },
+  { keywords: ['mehrun'], lat: 20.9858, lng: 75.5568, label: 'Mehrun, Jalgaon' },
+  { keywords: ['midc jalgaon'], lat: 20.9935, lng: 75.5865, label: 'MIDC, Jalgaon' },
+  { keywords: ['polan peth'], lat: 21.0112, lng: 75.5614, label: 'Polan Peth, Jalgaon' },
+  { keywords: ['ramanand nagar'], lat: 20.9942, lng: 75.5458, label: 'Ramanand Nagar, Jalgaon' },
+  { keywords: ['pimprala'], lat: 21.0068, lng: 75.5378, label: 'Pimprala, Jalgaon' },
+  { keywords: ['bhusawal', 'bhusaval'], lat: 21.0458, lng: 75.7874, label: 'Bhusawal' },
+  // Dhule hubs
+  { keywords: ['deopur', 'datta mandir dhule'], lat: 20.9165, lng: 74.7695, label: 'Deopur, Dhule' },
+  { keywords: ['agra road dhule'], lat: 20.9042, lng: 74.7749, label: 'Agra Road, Dhule' },
+  { keywords: ['sakri road', 'sakri rd'], lat: 20.8965, lng: 74.7565, label: 'Sakri Road, Dhule' },
+  // Pune hubs
+  { keywords: ['hinjewadi', 'wakad'], lat: 18.5913, lng: 73.7389, label: 'Hinjewadi / Wakad, Pune' },
+  { keywords: ['kothrud'], lat: 18.5074, lng: 73.8077, label: 'Kothrud, Pune' },
+  { keywords: ['swargate'], lat: 18.5018, lng: 73.8636, label: 'Swargate, Pune' },
+  { keywords: ['viman nagar'], lat: 18.5679, lng: 73.9143, label: 'Viman Nagar, Pune' },
+  { keywords: ['hadapsar', 'magarpatta'], lat: 18.5089, lng: 73.9259, label: 'Hadapsar, Pune' },
+  { keywords: ['baner', 'aundh'], lat: 18.5590, lng: 73.7868, label: 'Baner / Aundh, Pune' },
+  { keywords: ['shivajinagar', 'deccan', 'fc road'], lat: 18.5308, lng: 73.8475, label: 'Shivajinagar / Deccan, Pune' },
+  // Mumbai hubs
+  { keywords: ['dadar'], lat: 19.0178, lng: 72.8478, label: 'Dadar, Mumbai' },
+  { keywords: ['bandra'], lat: 19.0596, lng: 72.8295, label: 'Bandra, Mumbai' },
+  { keywords: ['andheri'], lat: 19.1136, lng: 72.8697, label: 'Andheri, Mumbai' },
+  { keywords: ['borivali'], lat: 19.2307, lng: 72.8567, label: 'Borivali, Mumbai' },
+  { keywords: ['powai'], lat: 19.1176, lng: 72.9060, label: 'Powai, Mumbai' },
+  { keywords: ['kurla'], lat: 19.0726, lng: 72.8793, label: 'Kurla, Mumbai' },
+  // Nashik, Nagpur, Sambhajinagar hubs
+  { keywords: ['panchavati'], lat: 20.0086, lng: 73.7955, label: 'Panchavati, Nashik' },
+  { keywords: ['college road nashik', 'gangapur'], lat: 20.0049, lng: 73.7689, label: 'College Road, Nashik' },
+  { keywords: ['sitabuldi'], lat: 21.1436, lng: 79.0825, label: 'Sitabuldi, Nagpur' },
+  { keywords: ['dharampeth'], lat: 21.1396, lng: 79.0605, label: 'Dharampeth, Nagpur' },
+  { keywords: ['mihan'], lat: 21.0592, lng: 79.0480, label: 'MIHAN, Nagpur' },
+  { keywords: ['kranti chowk'], lat: 19.8739, lng: 75.3270, label: 'Kranti Chowk, Ch. Sambhajinagar' },
+  { keywords: ['waluj'], lat: 19.8400, lng: 75.2520, label: 'Waluj, Ch. Sambhajinagar' }
+];
 
 const MAHARASHTRA_LANDMARKS = [
-  { keywords: ['pune', 'shivajinagar', 'deccan', 'kothrud', 'swargate', 'hinjewadi', 'baner', 'aundh', 'hadapsar', 'viman nagar', 'kharadi'], lat: 18.5204, lng: 73.8567 },
-  { keywords: ['pimpri', 'chinchwad', 'pcmc', 'nigdi', 'bhosari'], lat: 18.6298, lng: 73.7997 },
-  { keywords: ['mumbai', 'dadar', 'bandra', 'andheri', 'borivali', 'cst', 'colaba', 'worli', 'powai', 'ghatkopar', 'kurla'], lat: 19.0760, lng: 72.8777 },
-  { keywords: ['navi mumbai', 'vashi', 'nerul', 'kharghar', 'panvel'], lat: 19.0330, lng: 73.0297 },
-  { keywords: ['thane', 'ghodbunder', 'majiwada', 'kalyan', 'dombivli'], lat: 19.2183, lng: 72.9781 },
-  { keywords: ['nagpur', 'sitabuldi', 'dharampeth', 'wardha rd', 'mihan', 'ajni', 'kamptee'], lat: 21.1458, lng: 79.0882 },
-  { keywords: ['nashik', 'college road', 'gangapur', 'panchavati', 'dwarka', 'satpur'], lat: 19.9975, lng: 73.7898 },
-  { keywords: ['sambhajinagar', 'aurangabad', 'jalna road', 'kranti chowk', 'cidco', 'waluj'], lat: 19.8762, lng: 75.3433 },
-  { keywords: ['dhule', 'deopur', 'agra road', 'sakri', 'shirpur'], lat: 20.9042, lng: 74.7749 },
-  { keywords: ['jalgaon', 'bhusawal', 'ajanta chaufuli', 'akashwani', 'midc', 'shivaji nagar jalgaon', 'ring road jalgaon'], lat: 21.0077, lng: 75.5626 },
-  { keywords: ['kolhapur', 'rajarampuri', 'tarabai park'], lat: 16.7050, lng: 74.2433 },
-  { keywords: ['solapur', 'saat rasta', 'hotgi'], lat: 17.6599, lng: 75.9064 },
-  { keywords: ['satara', 'karad'], lat: 17.6805, lng: 74.0183 },
-  { keywords: ['sangli', 'miraj'], lat: 16.8524, lng: 74.5815 },
-  { keywords: ['amravati', 'badnera'], lat: 20.9320, lng: 77.7523 },
-  { keywords: ['nanded'], lat: 19.1383, lng: 77.3210 },
-  { keywords: ['akola'], lat: 20.7002, lng: 77.0082 },
-  { keywords: ['latur'], lat: 18.4088, lng: 76.5604 },
-  { keywords: ['ahmednagar', 'ahilyanagar'], lat: 19.0948, lng: 74.7480 },
-  { keywords: ['ratnagiri', 'konkan'], lat: 16.9902, lng: 73.3120 }
+  { keywords: ['pune'], lat: 18.5204, lng: 73.8567, label: 'Pune' },
+  { keywords: ['pimpri', 'chinchwad', 'pcmc', 'nigdi', 'bhosari'], lat: 18.6298, lng: 73.7997, label: 'Pimpri-Chinchwad' },
+  { keywords: ['mumbai', 'cst', 'colaba', 'worli', 'ghatkopar', 'sion', 'byculla'], lat: 19.0760, lng: 72.8777, label: 'Mumbai' },
+  { keywords: ['navi mumbai', 'vashi', 'nerul', 'kharghar', 'panvel'], lat: 19.0330, lng: 73.0297, label: 'Navi Mumbai' },
+  { keywords: ['thane', 'ghodbunder', 'majiwada', 'kalyan', 'dombivli'], lat: 19.2183, lng: 72.9781, label: 'Thane' },
+  { keywords: ['nagpur', 'wardha rd', 'ajni', 'kamptee', 'sadar nagpur'], lat: 21.1458, lng: 79.0882, label: 'Nagpur' },
+  { keywords: ['nashik', 'dwarka', 'satpur'], lat: 19.9975, lng: 73.7898, label: 'Nashik' },
+  { keywords: ['sambhajinagar', 'aurangabad', 'jalna road', 'cidco'], lat: 19.8762, lng: 75.3433, label: 'Chhatrapati Sambhajinagar' },
+  { keywords: ['dhule', 'shirpur', 'sakri'], lat: 20.9042, lng: 74.7749, label: 'Dhule' },
+  { keywords: ['jalgaon'], lat: 21.0077, lng: 75.5626, label: 'Jalgaon' },
+  { keywords: ['kolhapur', 'rajarampuri', 'tarabai park'], lat: 16.7050, lng: 74.2433, label: 'Kolhapur' },
+  { keywords: ['solapur', 'saat rasta', 'hotgi'], lat: 17.6599, lng: 75.9064, label: 'Solapur' },
+  { keywords: ['satara', 'karad'], lat: 17.6805, lng: 74.0183, label: 'Satara' },
+  { keywords: ['sangli', 'miraj'], lat: 16.8524, lng: 74.5815, label: 'Sangli' },
+  { keywords: ['amravati', 'badnera'], lat: 20.9320, lng: 77.7523, label: 'Amravati' },
+  { keywords: ['nanded', 'vazirabad'], lat: 19.1383, lng: 77.3210, label: 'Nanded' },
+  { keywords: ['akola'], lat: 20.7002, lng: 77.0082, label: 'Akola' },
+  { keywords: ['latur'], lat: 18.4088, lng: 76.5604, label: 'Latur' },
+  { keywords: ['ahmednagar', 'ahilyanagar'], lat: 19.0948, lng: 74.7480, label: 'Ahilyanagar' },
+  { keywords: ['ratnagiri', 'konkan'], lat: 16.9902, lng: 73.3120, label: 'Ratnagiri' }
 ];
 
 const toRad = (deg) => (deg * Math.PI) / 180;
@@ -91,8 +135,271 @@ export const resolveTextCoords = (text = '', fallbackCoords = null) => {
   }
 
   const lower = String(text).toLowerCase();
+  const subMatched = MAHARASHTRA_SUB_LOCALITIES.find(item => item.keywords.some(kw => lower.includes(kw)));
+  if (subMatched) return [subMatched.lat, subMatched.lng];
+
   const matched = MAHARASHTRA_LANDMARKS.find(item => item.keywords.some(kw => lower.includes(kw)));
   return matched ? [matched.lat, matched.lng] : null;
+};
+
+export const resolveCityAnchor = (text = '', explicitCity = '') => {
+  const combined = `${explicitCity || ''} ${text || ''}`.toLowerCase();
+  const matched = MAHARASHTRA_LANDMARKS.find(item => item.keywords.some(kw => combined.includes(kw)));
+  return matched ? { lat: matched.lat, lng: matched.lng, label: matched.label } : null;
+};
+
+const stripAddressFiller = (str = '') =>
+  String(str)
+    .replace(/\b(near|opp\.?|opposite|behind|beside|next\s+to|in\s+front\s+of|front\s+of|nr\.?|b\/h)\b/gi, ' ')
+    .replace(/\b(plot|shop|flat|room|house|floor|gate|ward)\s*(no\.?|number|#)?\s*[-:]?\s*\w+\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/\s*,\s*/g, ', ')
+    .replace(/^,\s*|,\s*$/g, '')
+    .trim();
+
+const normalizeGeoSpelling = (str = '') =>
+  String(str)
+    .replace(/\bakashwani\b/gi, 'Akashvani')
+    .replace(/\bchaufuli\b/gi, 'Chowk')
+    .replace(/\bsambhajinagar\b/gi, 'Aurangabad')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const buildProgressiveQueries = (rawQuery = '', explicitCity = '') => {
+  const base = String(rawQuery || '').trim();
+  const cityClean = String(explicitCity || '').trim();
+  const withCity = cityClean && !base.toLowerCase().includes(cityClean.toLowerCase()) ? `${base}, ${cityClean}` : base;
+
+  const variants = new Set();
+  const addVariant = (val) => {
+    const clean = String(val || '').replace(/\s+/g, ' ').replace(/^,\s*|,\s*$/g, '').trim();
+    if (clean.length >= 2) variants.add(clean);
+  };
+
+  addVariant(withCity);
+  const stripped = stripAddressFiller(withCity);
+  addVariant(stripped);
+  addVariant(normalizeGeoSpelling(stripped));
+
+  // If address has comma-separated building/lane prefixes, progressively drop leading parts while keeping city context
+  const parts = stripped.split(',').map(p => p.trim()).filter(Boolean);
+  for (let i = 1; i < parts.length; i++) {
+    const tail = parts.slice(i).join(', ');
+    if (tail.split(',').length >= 2 || !cityClean) {
+      addVariant(tail);
+    } else if (cityClean) {
+      addVariant(`${tail}, ${cityClean}`);
+    }
+  }
+
+  return Array.from(variants).slice(0, 5);
+};
+
+const extractMeaningfulTokens = (text = '', cityLabel = '') => {
+  const stopWords = new Set([
+    'near', 'opp', 'opposite', 'behind', 'beside', 'road', 'marg', 'street', 'lane', 'nagar',
+    'chowk', 'india', 'maharashtra', 'pin', 'plot', 'shop', 'flat', 'gate', 'area', 'sector',
+    cityLabel.toLowerCase()
+  ]);
+  return String(text)
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(t => t.length >= 3 && !stopWords.has(t));
+};
+
+const scoreCandidate = (cand, queryTokens, anchor) => {
+  if (!cand || typeof cand.lat !== 'number' || typeof cand.lng !== 'number') return -9999;
+  if (cand.lat < 6 || cand.lat > 38 || cand.lng < 68 || cand.lng > 98) return -9999;
+
+  const hay = `${cand.displayName || ''} ${cand.city || ''}`.toLowerCase();
+  let score = 0;
+
+  if (anchor) {
+    const dist = haversineKm(cand.lat, cand.lng, anchor.lat, anchor.lng);
+    if (dist !== null) {
+      if (dist <= 15) score += 120;
+      else if (dist <= 35) score += 70;
+      else if (dist <= 75) score += 10;
+      else score -= 250; // Reject distant districts/states hijacking a city query
+    }
+    if (hay.includes(anchor.label.toLowerCase())) {
+      score += 45;
+    }
+  }
+
+  let tokenHits = 0;
+  for (const tok of queryTokens) {
+    if (hay.includes(tok)) tokenHits += 1;
+  }
+  score += tokenHits * 30;
+
+  return score;
+};
+
+const liveGeocodeCache = new Map();
+
+export const geocodeAddressLive = async (rawQuery = '', { city = '', timeoutMs = 4500 } = {}) => {
+  const cleanRaw = String(rawQuery || '').trim();
+  if (!cleanRaw) return null;
+
+  const cacheKey = `${cleanRaw.toLowerCase()}|${String(city || '').toLowerCase()}`;
+  if (liveGeocodeCache.has(cacheKey)) {
+    return liveGeocodeCache.get(cacheKey);
+  }
+
+  // Extract explicit lat/lng if embedded in text
+  const coordMatch = cleanRaw.match(/(\d{1,2}\.\d+)[^\d]+(\d{1,3}\.\d+)/);
+  if (coordMatch) {
+    const lat = parseFloat(coordMatch[1]);
+    const lng = parseFloat(coordMatch[2]);
+    if (lat > 8 && lat < 38 && lng > 68 && lng < 98) {
+      const exact = { lat, lng, displayName: cleanRaw, source: 'EXPLICIT_COORDS', matchQuality: 'EXACT' };
+      liveGeocodeCache.set(cacheKey, exact);
+      return exact;
+    }
+  }
+
+  const anchor = resolveCityAnchor(cleanRaw, city);
+  const queryTokens = extractMeaningfulTokens(cleanRaw, anchor?.label || city || '');
+  const candidates = buildProgressiveQueries(cleanRaw, city || anchor?.label || '');
+
+  // 1. Optional Google Maps API (highest precision when key is set)
+  const googleKey = process.env.GOOGLE_MAPS_API_KEY;
+  if (googleKey) {
+    try {
+      const gQuery = anchor && !cleanRaw.toLowerCase().includes(anchor.label.toLowerCase())
+        ? `${cleanRaw}, ${anchor.label}, Maharashtra, India`
+        : `${cleanRaw}, India`;
+      const gRes = await fetch(
+        `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(gQuery)}&region=in&key=${encodeURIComponent(googleKey)}`,
+        { signal: AbortSignal.timeout(timeoutMs) }
+      );
+      if (gRes.ok) {
+        const gData = await gRes.json();
+        const first = gData.results?.[0];
+        if (first?.geometry?.location) {
+          const result = {
+            lat: first.geometry.location.lat,
+            lng: first.geometry.location.lng,
+            displayName: first.formatted_address,
+            source: 'GOOGLE_MAPS',
+            matchQuality: 'EXACT'
+          };
+          liveGeocodeCache.set(cacheKey, result);
+          return result;
+        }
+      }
+    } catch {
+      // Continue to OSM Photon / Nominatim
+    }
+  }
+
+  // 2. Query OSM Photon (biased to city anchor) + Nominatim (viewbox biased + countrycodes=in)
+  const allResults = [];
+  const fetchCandidateBatch = async (qStr) => {
+    const withRegion = qStr.toLowerCase().includes('india') ? qStr : `${qStr}, India`;
+    const phoBias = anchor ? `&lat=${anchor.lat}&lon=${anchor.lng}` : '';
+    const phoUrl = `https://photon.komoot.io/api/?limit=6${phoBias}&q=${encodeURIComponent(qStr)}`;
+    const nomViewbox = anchor
+      ? `&viewbox=${(anchor.lng - 0.25).toFixed(4)},${(anchor.lat + 0.25).toFixed(4)},${(anchor.lng + 0.25).toFixed(4)},${(anchor.lat - 0.25).toFixed(4)}`
+      : '';
+    const nomUrl = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=in&limit=5${nomViewbox}&q=${encodeURIComponent(withRegion)}`;
+
+    const [phoSettled, nomSettled] = await Promise.allSettled([
+      fetch(phoUrl, { signal: AbortSignal.timeout(timeoutMs) }).then(r => (r.ok ? r.json() : null)),
+      fetch(nomUrl, {
+        headers: { 'User-Agent': 'AnnaSetu-FoodRescue/1.0 (contact@annasetu.org)', Accept: 'application/json' },
+        signal: AbortSignal.timeout(timeoutMs)
+      }).then(r => (r.ok ? r.json() : null))
+    ]);
+
+    if (phoSettled.status === 'fulfilled' && Array.isArray(phoSettled.value?.features)) {
+      for (const f of phoSettled.value.features) {
+        const coords = f?.geometry?.coordinates;
+        if (Array.isArray(coords) && coords.length >= 2) {
+          const props = f.properties || {};
+          const parts = [props.name, props.street, props.district || props.suburb, props.city || props.county, props.state].filter(Boolean);
+          allResults.push({
+            lat: Number(coords[1]),
+            lng: Number(coords[0]),
+            displayName: parts.join(', ') || qStr,
+            city: props.city || props.county || props.state || '',
+            source: 'OSM_PHOTON'
+          });
+        }
+      }
+    }
+
+    if (nomSettled.status === 'fulfilled' && Array.isArray(nomSettled.value)) {
+      for (const item of nomSettled.value) {
+        allResults.push({
+          lat: parseFloat(item.lat),
+          lng: parseFloat(item.lon),
+          displayName: item.display_name,
+          city: '',
+          source: 'OSM_NOMINATIM'
+        });
+      }
+    }
+  };
+
+  // Try top 2 query variants first for speed, then expand if no strong locality match found
+  for (const candQ of candidates.slice(0, 2)) {
+    await fetchCandidateBatch(candQ);
+    const bestSoFar = allResults
+      .map(c => ({ c, s: scoreCandidate(c, queryTokens, anchor) }))
+      .sort((a, b) => b.s - a.s)[0];
+    if (bestSoFar && bestSoFar.s >= 140) break;
+  }
+
+  if (allResults.length === 0 && candidates.length > 2) {
+    await fetchCandidateBatch(candidates[2]);
+  }
+
+  if (allResults.length > 0) {
+    const scored = allResults
+      .map(c => ({ c, s: scoreCandidate(c, queryTokens, anchor) }))
+      .filter(x => x.s > -100)
+      .sort((a, b) => b.s - a.s);
+
+    if (scored.length > 0) {
+      const winner = scored[0].c;
+      const result = {
+        lat: winner.lat,
+        lng: winner.lng,
+        displayName: winner.displayName,
+        source: winner.source,
+        matchQuality: scored[0].s >= 140 ? 'EXACT' : 'APPROXIMATE'
+      };
+      liveGeocodeCache.set(cacheKey, result);
+      return result;
+    }
+  }
+
+  // 3. Offline / Sub-locality / City landmark fallback
+  const localText = `${cleanRaw} ${city || ''}`.toLowerCase();
+  const subMatched = MAHARASHTRA_SUB_LOCALITIES.find(item => item.keywords.some(kw => localText.includes(kw)));
+  if (subMatched) {
+    return {
+      lat: subMatched.lat,
+      lng: subMatched.lng,
+      displayName: subMatched.label,
+      source: 'LOCAL_LANDMARK',
+      matchQuality: 'APPROXIMATE'
+    };
+  }
+
+  if (anchor) {
+    return {
+      lat: anchor.lat,
+      lng: anchor.lng,
+      displayName: `${anchor.label}, Maharashtra (City Center Approx)`,
+      source: 'CITY_FALLBACK',
+      matchQuality: 'CITY_FALLBACK'
+    };
+  }
+
+  return null;
 };
 
 export const extractRouteTokens = (vol) => {
