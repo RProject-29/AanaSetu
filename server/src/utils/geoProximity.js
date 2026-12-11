@@ -5,6 +5,7 @@ const MAHARASHTRA_SUB_LOCALITIES = [
   { keywords: ['phule market', 'golani market', 'mg road jalgaon', 'mahatma gandhi road jalgaon'], lat: 21.0137, lng: 75.5646, label: 'Phule / Golani Market, Jalgaon' },
   { keywords: ['jalgaon railway', 'jalgaon junction', 'railway station jalgaon', 'railway station, jalgaon'], lat: 21.0180, lng: 75.5633, label: 'Jalgaon Junction Railway Station' },
   { keywords: ['bus stand jalgaon', 'new bus stand jalgaon', 'cbs jalgaon'], lat: 21.0062, lng: 75.5641, label: 'New Bus Stand, Jalgaon' },
+  { keywords: ['ring road jalgaon', 'ring road, jalgaon'], lat: 21.0033, lng: 75.5578, label: 'Ring Road, Jalgaon' },
   { keywords: ['akashwani', 'akashvani'], lat: 20.9989, lng: 75.5615, label: 'Akashwani Chowk, Jalgaon' },
   { keywords: ['ajanta chaufuli', 'ajanta chowk'], lat: 21.0042, lng: 75.5735, label: 'Ajanta Chaufuli, Jalgaon' },
   { keywords: ['ganpati nagar jalgaon', 'ganpati hospital jalgaon'], lat: 20.9996, lng: 75.5601, label: 'Ganpati Nagar, Jalgaon' },
@@ -161,6 +162,12 @@ const normalizeGeoSpelling = (str = '') =>
   String(str)
     .replace(/\bakashwani\b/gi, 'Akashvani')
     .replace(/\bchaufuli\b/gi, 'Chowk')
+    .replace(/\bchawk\b/gi, 'Chowk')
+    .replace(/\bparede\b/gi, 'Parade')
+    .replace(/\bbajar\b/gi, 'Bazaar')
+    .replace(/\braod\b/gi, 'Road')
+    .replace(/\brood\b/gi, 'Road')
+    .replace(/\bhospitel\b/gi, 'Hospital')
     .replace(/\bsambhajinagar\b/gi, 'Aurangabad')
     .replace(/\s+/g, ' ')
     .trim();
@@ -238,6 +245,56 @@ const scoreCandidate = (cand, queryTokens, anchor) => {
 
 const liveGeocodeCache = new Map();
 
+const fetchOsmCandidates = async (qStr, anchor, timeoutMs = 4500) => {
+  const results = [];
+  const withRegion = qStr.toLowerCase().includes('india') ? qStr : `${qStr}, India`;
+  const phoBias = anchor ? `&lat=${anchor.lat}&lon=${anchor.lng}` : '';
+  const phoUrl = `https://photon.komoot.io/api/?limit=6${phoBias}&q=${encodeURIComponent(qStr)}`;
+  const nomViewbox = anchor
+    ? `&viewbox=${(anchor.lng - 0.25).toFixed(4)},${(anchor.lat + 0.25).toFixed(4)},${(anchor.lng + 0.25).toFixed(4)},${(anchor.lat - 0.25).toFixed(4)}`
+    : '';
+  const nomUrl = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=in&limit=5${nomViewbox}&q=${encodeURIComponent(withRegion)}`;
+
+  const [phoSettled, nomSettled] = await Promise.allSettled([
+    fetch(phoUrl, { signal: AbortSignal.timeout(timeoutMs) }).then(r => (r.ok ? r.json() : null)),
+    fetch(nomUrl, {
+      headers: { 'User-Agent': 'AnnaSetu-FoodRescue/1.0 (contact@annasetu.org)', Accept: 'application/json' },
+      signal: AbortSignal.timeout(timeoutMs)
+    }).then(r => (r.ok ? r.json() : null))
+  ]);
+
+  if (phoSettled.status === 'fulfilled' && Array.isArray(phoSettled.value?.features)) {
+    for (const f of phoSettled.value.features) {
+      const coords = f?.geometry?.coordinates;
+      if (Array.isArray(coords) && coords.length >= 2) {
+        const props = f.properties || {};
+        const parts = [props.name, props.street, props.district || props.suburb, props.city || props.county, props.state].filter(Boolean);
+        results.push({
+          lat: Number(coords[1]),
+          lng: Number(coords[0]),
+          displayName: parts.join(', ') || qStr,
+          city: props.city || props.county || props.state || '',
+          source: 'OSM_PHOTON'
+        });
+      }
+    }
+  }
+
+  if (nomSettled.status === 'fulfilled' && Array.isArray(nomSettled.value)) {
+    for (const item of nomSettled.value) {
+      results.push({
+        lat: parseFloat(item.lat),
+        lng: parseFloat(item.lon),
+        displayName: item.display_name,
+        city: '',
+        source: 'OSM_NOMINATIM'
+      });
+    }
+  }
+
+  return results;
+};
+
 export const geocodeAddressLive = async (rawQuery = '', { city = '', timeoutMs = 4500 } = {}) => {
   const cleanRaw = String(rawQuery || '').trim();
   if (!cleanRaw) return null;
@@ -296,56 +353,9 @@ export const geocodeAddressLive = async (rawQuery = '', { city = '', timeoutMs =
 
   // 2. Query OSM Photon (biased to city anchor) + Nominatim (viewbox biased + countrycodes=in)
   const allResults = [];
-  const fetchCandidateBatch = async (qStr) => {
-    const withRegion = qStr.toLowerCase().includes('india') ? qStr : `${qStr}, India`;
-    const phoBias = anchor ? `&lat=${anchor.lat}&lon=${anchor.lng}` : '';
-    const phoUrl = `https://photon.komoot.io/api/?limit=6${phoBias}&q=${encodeURIComponent(qStr)}`;
-    const nomViewbox = anchor
-      ? `&viewbox=${(anchor.lng - 0.25).toFixed(4)},${(anchor.lat + 0.25).toFixed(4)},${(anchor.lng + 0.25).toFixed(4)},${(anchor.lat - 0.25).toFixed(4)}`
-      : '';
-    const nomUrl = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=in&limit=5${nomViewbox}&q=${encodeURIComponent(withRegion)}`;
-
-    const [phoSettled, nomSettled] = await Promise.allSettled([
-      fetch(phoUrl, { signal: AbortSignal.timeout(timeoutMs) }).then(r => (r.ok ? r.json() : null)),
-      fetch(nomUrl, {
-        headers: { 'User-Agent': 'AnnaSetu-FoodRescue/1.0 (contact@annasetu.org)', Accept: 'application/json' },
-        signal: AbortSignal.timeout(timeoutMs)
-      }).then(r => (r.ok ? r.json() : null))
-    ]);
-
-    if (phoSettled.status === 'fulfilled' && Array.isArray(phoSettled.value?.features)) {
-      for (const f of phoSettled.value.features) {
-        const coords = f?.geometry?.coordinates;
-        if (Array.isArray(coords) && coords.length >= 2) {
-          const props = f.properties || {};
-          const parts = [props.name, props.street, props.district || props.suburb, props.city || props.county, props.state].filter(Boolean);
-          allResults.push({
-            lat: Number(coords[1]),
-            lng: Number(coords[0]),
-            displayName: parts.join(', ') || qStr,
-            city: props.city || props.county || props.state || '',
-            source: 'OSM_PHOTON'
-          });
-        }
-      }
-    }
-
-    if (nomSettled.status === 'fulfilled' && Array.isArray(nomSettled.value)) {
-      for (const item of nomSettled.value) {
-        allResults.push({
-          lat: parseFloat(item.lat),
-          lng: parseFloat(item.lon),
-          displayName: item.display_name,
-          city: '',
-          source: 'OSM_NOMINATIM'
-        });
-      }
-    }
-  };
-
-  // Try top 2 query variants first for speed, then expand if no strong locality match found
   for (const candQ of candidates.slice(0, 2)) {
-    await fetchCandidateBatch(candQ);
+    const batch = await fetchOsmCandidates(candQ, anchor, timeoutMs);
+    allResults.push(...batch);
     const bestSoFar = allResults
       .map(c => ({ c, s: scoreCandidate(c, queryTokens, anchor) }))
       .sort((a, b) => b.s - a.s)[0];
@@ -353,7 +363,8 @@ export const geocodeAddressLive = async (rawQuery = '', { city = '', timeoutMs =
   }
 
   if (allResults.length === 0 && candidates.length > 2) {
-    await fetchCandidateBatch(candidates[2]);
+    const batch = await fetchOsmCandidates(candidates[2], anchor, timeoutMs);
+    allResults.push(...batch);
   }
 
   if (allResults.length > 0) {
@@ -377,7 +388,7 @@ export const geocodeAddressLive = async (rawQuery = '', { city = '', timeoutMs =
   }
 
   // 3. Offline / Sub-locality / City landmark fallback
-  const localText = `${cleanRaw} ${city || ''}`.toLowerCase();
+  const localText = `${normalizeGeoSpelling(cleanRaw)} ${city || ''}`.toLowerCase();
   const subMatched = MAHARASHTRA_SUB_LOCALITIES.find(item => item.keywords.some(kw => localText.includes(kw)));
   if (subMatched) {
     return {
@@ -400,6 +411,51 @@ export const geocodeAddressLive = async (rawQuery = '', { city = '', timeoutMs =
   }
 
   return null;
+};
+
+export const suggestPlacesLive = async (rawQuery = '', { city = '', limit = 6, timeoutMs = 4000 } = {}) => {
+  const cleanRaw = String(rawQuery || '').trim();
+  if (cleanRaw.length < 2) return [];
+
+  const anchor = resolveCityAnchor(cleanRaw, city);
+  const queryTokens = extractMeaningfulTokens(normalizeGeoSpelling(cleanRaw), anchor?.label || city || '');
+  const variants = buildProgressiveQueries(cleanRaw, city || anchor?.label || '');
+  const primaryQuery = variants[0] || (city ? `${cleanRaw}, ${city}` : cleanRaw);
+
+  const rawList = await fetchOsmCandidates(primaryQuery, anchor, timeoutMs);
+  const seen = new Set();
+  const ranked = rawList
+    .map(c => ({ c, s: scoreCandidate(c, queryTokens, anchor) }))
+    .filter(x => x.s > -100)
+    .sort((a, b) => b.s - a.s)
+    .filter(({ c }) => {
+      const key = `${c.lat.toFixed(4)},${c.lng.toFixed(4)}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, limit)
+    .map(({ c }) => ({
+      lat: c.lat,
+      lng: c.lng,
+      displayName: c.displayName,
+      source: c.source
+    }));
+
+  // Also include matching offline sub-localities if external returned sparse hits
+  const localLower = `${normalizeGeoSpelling(cleanRaw)} ${city || ''}`.toLowerCase();
+  for (const loc of MAHARASHTRA_SUB_LOCALITIES) {
+    if (ranked.length >= limit) break;
+    if (loc.keywords.some(kw => localLower.includes(kw) || queryTokens.some(t => kw.includes(t)))) {
+      const key = `${loc.lat.toFixed(4)},${loc.lng.toFixed(4)}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        ranked.push({ lat: loc.lat, lng: loc.lng, displayName: loc.label, source: 'LOCAL_LANDMARK' });
+      }
+    }
+  }
+
+  return ranked;
 };
 
 export const extractRouteTokens = (vol) => {

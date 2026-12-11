@@ -1,6 +1,7 @@
 import express from 'express';
 import {
   geocodeAddress,
+  suggestPlaces,
   reverseGeocode,
   getLiveRoute,
   postLiveLocation,
@@ -11,6 +12,7 @@ import { authenticateToken, requireRole } from '../middleware/authMiddleware.js'
 const router = express.Router();
 
 router.get('/geocode', geocodeAddress);
+router.get('/suggest', suggestPlaces);
 router.get('/reverse', reverseGeocode);
 router.get('/route', getLiveRoute);
 router.get('/live-locations', fetchLiveLocations);

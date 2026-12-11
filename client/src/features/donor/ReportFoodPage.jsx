@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Button } from '../../components/common/Button';
 import { SAMPLE_FOOD_PHOTOS } from '../../services/mockData';
 import {
@@ -83,6 +83,8 @@ export const ReportFoodPage = ({ onBack, onSubmitSuccess, onRequireAuth, onTrack
   const [isLocating, setIsLocating] = useState(false);
   const [isPinningManual, setIsPinningManual] = useState(false);
   const [pinMatchMeta, setPinMatchMeta] = useState(null);
+  const [addressSuggestions, setAddressSuggestions] = useState([]);
+  const [showAddressSuggest, setShowAddressSuggest] = useState(false);
   const [liveLocationAttached, setLiveLocationAttached] = useState(false);
   const [locationError, setLocationError] = useState('');
   const [pickupCity, setPickupCity] = useState(currentDonor?.city || '');
@@ -95,6 +97,29 @@ export const ReportFoodPage = ({ onBack, onSubmitSuccess, onRequireAuth, onTrack
   const pickupAddressRef = useRef(null);
   const videoRef = useRef(null);
   const streamRef = useRef(null);
+
+  useEffect(() => {
+    const q = (formData.pickupAddress || '').trim();
+    if (!showAddressSuggest || q.length < 3 || liveLocationAttached) {
+      setAddressSuggestions([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const items = await apiService.suggestPlaces(q, pickupCity || '');
+        if (!cancelled && Array.isArray(items)) {
+          setAddressSuggestions(items);
+        }
+      } catch {
+        if (!cancelled) setAddressSuggestions([]);
+      }
+    }, 350);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [formData.pickupAddress, pickupCity, showAddressSuggest, liveLocationAttached]);
 
   // Live Location Detection with Reverse Geocoding (real device GPS only — never fake another city)
   const handleDetectLiveLocation = () => {
@@ -806,10 +831,12 @@ export const ReportFoodPage = ({ onBack, onSubmitSuccess, onRequireAuth, onTrack
               rows="2"
               required
               value={formData.pickupAddress}
+              onFocus={() => setShowAddressSuggest(true)}
               onChange={(e) => {
                 setLiveLocationAttached(false);
                 setLocationError('');
                 setPinMatchMeta(null);
+                setShowAddressSuggest(true);
                 setFormData({
                   ...formData,
                   pickupAddress: e.target.value,
@@ -819,6 +846,54 @@ export const ReportFoodPage = ({ onBack, onSubmitSuccess, onRequireAuth, onTrack
               placeholder="Enter exact Street, Hall / Building, Area & City (e.g. Phule Market, Jalgaon)"
               style={{ fontSize: '13px', width: '100%', boxSizing: 'border-box' }}
             />
+            {showAddressSuggest && addressSuggestions.length > 0 && (
+              <div
+                style={{
+                  borderRadius: '8px',
+                  backgroundColor: '#FFFFFF',
+                  border: '1px solid #CBD5E1',
+                  boxShadow: '0 8px 18px rgba(15, 23, 42, 0.12)',
+                  overflow: 'hidden',
+                  maxHeight: '150px',
+                  overflowY: 'auto'
+                }}
+              >
+                {addressSuggestions.map((item, idx) => (
+                  <button
+                    key={`${item.lat}-${item.lng}-${idx}`}
+                    type="button"
+                    onClick={() => {
+                      const shortAddr = (item.displayName || '').split(',').slice(0, 4).join(', ').trim() || formData.pickupAddress;
+                      setFormData(prev => ({
+                        ...prev,
+                        pickupAddress: shortAddr,
+                        pickupCoordinates: { lat: item.lat, lng: item.lng }
+                      }));
+                      setPinMatchMeta({ displayName: item.displayName, matchQuality: 'EXACT' });
+                      setAddressSuggestions([]);
+                      setShowAddressSuggest(false);
+                    }}
+                    style={{
+                      width: '100%',
+                      padding: '7px 10px',
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: '6px',
+                      backgroundColor: 'transparent',
+                      border: 'none',
+                      borderBottom: '1px solid #F1F5F9',
+                      color: '#0F172A',
+                      fontSize: '11.5px',
+                      textAlign: 'left',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <MapPin size={13} style={{ color: '#EA580C', flexShrink: 0, marginTop: '2px' }} />
+                    <span style={{ lineHeight: 1.35 }}>{item.displayName}</span>
+                  </button>
+                ))}
+              </div>
+            )}
             <input
               type="text"
               value={formData.pickupLandmark}

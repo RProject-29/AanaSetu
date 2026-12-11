@@ -345,6 +345,12 @@ export const apiService = {
     return handleResponse(res);
   },
 
+  async suggestPlaces(query, city = '') {
+    const cityParam = city ? `&city=${encodeURIComponent(city)}` : '';
+    const res = await fetch(`${getApiBase()}/maps/suggest?q=${encodeURIComponent(query)}${cityParam}`);
+    return handleResponse(res);
+  },
+
   async reverseGeocode(lat, lng) {
     const res = await fetch(`${getApiBase()}/maps/reverse?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`);
     return handleResponse(res);

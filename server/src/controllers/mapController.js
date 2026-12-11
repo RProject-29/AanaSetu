@@ -1,5 +1,5 @@
 import { recordVolunteerLocation, getLiveVolunteerLocations } from '../realtime/socketServer.js';
-import { geocodeAddressLive } from '../utils/geoProximity.js';
+import { geocodeAddressLive, suggestPlacesLive } from '../utils/geoProximity.js';
 
 const geocodeCache = new Map();
 const routeCache = new Map();
@@ -32,6 +32,20 @@ export const geocodeAddress = async (req, res) => {
     res.status(404).json({ error: 'Location not found via live geocoding.' });
   } catch (err) {
     res.status(502).json({ error: `Geocoding service unavailable: ${err.message}` });
+  }
+};
+
+export const suggestPlaces = async (req, res) => {
+  try {
+    const q = String(req.query.q || '').trim();
+    const city = String(req.query.city || '').trim();
+    if (q.length < 2) {
+      return res.json([]);
+    }
+    const items = await suggestPlacesLive(q, { city, limit: 6 });
+    res.json(items);
+  } catch (err) {
+    res.status(502).json({ error: `Place search failed: ${err.message}` });
   }
 };
 

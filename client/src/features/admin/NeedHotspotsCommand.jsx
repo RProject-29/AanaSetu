@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '../../components/common/Button';
 import { LeafletMapCanvas } from '../../components/map/LeafletMapCanvas';
 import { MAHARASHTRA_CITIES, MAHARASHTRA_CENTER } from '../../constants/maharashtraCities';
@@ -18,6 +18,7 @@ import {
   Navigation,
   MoreVertical,
   ChevronDown,
+  Search,
   X
 } from 'lucide-react';
 
@@ -58,8 +59,41 @@ export const NeedHotspotsCommand = ({
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [feedback, setFeedback] = useState('');
   const [geocodedMap, setGeocodedMap] = useState({});
+  const [suggestions, setSuggestions] = useState([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [isSearchingSuggest, setIsSearchingSuggest] = useState(false);
+  const [mapSearchInput, setMapSearchInput] = useState('');
+  const formPanelRef = useRef(null);
 
   const activeCityName = cityChoice === '__CUSTOM__' ? customCity.trim() : cityChoice;
+
+  // Debounced live location autocomplete as Admin types manual address/landmark
+  useEffect(() => {
+    const q = manualLocation.trim();
+    if (!showSuggestions || q.length < 3) {
+      setSuggestions([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setIsSearchingSuggest(true);
+      try {
+        const items = await apiService.suggestPlaces(q, activeCityName);
+        if (!cancelled && Array.isArray(items)) {
+          setSuggestions(items);
+        }
+      } catch {
+        if (!cancelled) setSuggestions([]);
+      } finally {
+        if (!cancelled) setIsSearchingSuggest(false);
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [manualLocation, activeCityName, showSuggestions]);
 
   useEffect(() => {
     let active = true;
@@ -81,27 +115,58 @@ export const NeedHotspotsCommand = ({
     };
   }, [hotspots]);
 
-  const handleLocateManualPin = async () => {
-    const rawAddr = manualLocation.trim();
-    if (!rawAddr && !activeCityName) return;
-    const query = rawAddr
-      ? activeCityName && !rawAddr.toLowerCase().includes(activeCityName.toLowerCase())
-        ? `${rawAddr}, ${activeCityName}`
+  const resolveBestHotspotLocation = async (addrText, nameText, cityText) => {
+    const rawAddr = String(addrText || '').trim();
+    const rawName = String(nameText || '').trim();
+    const q = rawAddr
+      ? cityText && !rawAddr.toLowerCase().includes(cityText.toLowerCase())
+        ? `${rawAddr}, ${cityText}`
         : rawAddr
-      : activeCityName;
+      : rawName
+      ? `${rawName}, ${cityText || 'Maharashtra'}`
+      : cityText;
+
+    let detail = await mapService.resolveAddressDetails(q, null, 0, cityText);
+    if (detail?.matchQuality === 'CITY_FALLBACK' && rawName) {
+      const altQ = cityText ? `${rawName}, ${cityText}` : rawName;
+      const altDetail = await mapService.resolveAddressDetails(altQ, null, 0, cityText);
+      if (altDetail && altDetail.matchQuality !== 'CITY_FALLBACK') {
+        detail = altDetail;
+      }
+    }
+    return detail;
+  };
+
+  const handleLocateManualPin = async (overrideQuery = null) => {
+    const targetAddr = typeof overrideQuery === 'string' ? overrideQuery : manualLocation;
+    if (!targetAddr.trim() && !spotName.trim() && !activeCityName) return;
     setIsLocating(true);
+    setShowSuggestions(false);
     try {
-      const detail = await mapService.resolveAddressDetails(query, null, 0, activeCityName);
+      const detail = await resolveBestHotspotLocation(targetAddr, spotName, activeCityName);
       if (detail?.coords) {
         setPinnedCoords({ lat: detail.coords[0], lng: detail.coords[1] });
         setPinnedPlaceInfo({
-          displayName: detail.displayName || query,
+          displayName: detail.displayName || targetAddr,
           matchQuality: detail.matchQuality || 'APPROXIMATE'
         });
       }
     } finally {
       setIsLocating(false);
     }
+  };
+
+  const handleSelectSuggestion = (item) => {
+    if (!item) return;
+    const shortAddr = (item.displayName || '').split(',').slice(0, 3).join(', ').trim() || manualLocation;
+    setManualLocation(shortAddr);
+    setPinnedCoords({ lat: item.lat, lng: item.lng });
+    setPinnedPlaceInfo({
+      displayName: item.displayName || shortAddr,
+      matchQuality: 'EXACT'
+    });
+    setSuggestions([]);
+    setShowSuggestions(false);
   };
 
   const handleMapClickPin = async ({ lat, lng }) => {
@@ -135,6 +200,8 @@ export const NeedHotspotsCommand = ({
     setNotes('');
     setPinnedCoords(null);
     setPinnedPlaceInfo(null);
+    setSuggestions([]);
+    setShowSuggestions(false);
   };
 
   const handleSaveHotspot = async (e) => {
@@ -143,11 +210,10 @@ export const NeedHotspotsCommand = ({
 
     let coords = pinnedCoords;
     if (!coords) {
-      const q = manualLocation.toLowerCase().includes(activeCityName.toLowerCase())
-        ? manualLocation.trim()
-        : `${manualLocation.trim()}, ${activeCityName}`;
-      const [lat, lng] = await mapService.resolveAddressCoords(q, null, 0, activeCityName);
-      coords = { lat, lng };
+      const detail = await resolveBestHotspotLocation(manualLocation, spotName, activeCityName);
+      if (detail?.coords) {
+        coords = { lat: detail.coords[0], lng: detail.coords[1] };
+      }
     }
 
     const fullAddress = manualLocation.toLowerCase().includes(activeCityName.toLowerCase())
@@ -170,6 +236,9 @@ export const NeedHotspotsCommand = ({
 
     if (editingId && onUpdateDestination) {
       onUpdateDestination(editingId, payload);
+      if (coords) {
+        setGeocodedMap(prev => ({ ...prev, [editingId]: [coords.lat, coords.lng] }));
+      }
       setFeedback(`✓ Updated hotspot "${payload.name}" in ${activeCityName} (~${payload.estimatedPeopleCount} people).`);
     } else if (onAddDestination) {
       onAddDestination(payload);
@@ -181,9 +250,13 @@ export const NeedHotspotsCommand = ({
   };
 
   const handleStartEdit = (hs) => {
+    const id = hs?.id || hs?._id;
+    if (!id) return;
     setEditingId(id);
+    setSelectedHotspotId(id);
     setOpenMenuId(null);
     setConfirmDeleteId(null);
+    setShowSuggestions(false);
     const knownCity = MAHARASHTRA_CITIES.some(c => c.id !== 'ALL' && c.id.toLowerCase() === (hs.city || '').toLowerCase());
     if (knownCity) {
       setCityChoice(MAHARASHTRA_CITIES.find(c => c.id.toLowerCase() === hs.city.toLowerCase()).id);
@@ -197,7 +270,16 @@ export const NeedHotspotsCommand = ({
     setManualLocation(hs.address || '');
     setApproxPeople(hs.estimatedPeopleCount || hs.capacityMeals || 50);
     setNotes(hs.notes || '');
-    setPinnedCoords(hs.coordinates || null);
+    if (hs.coordinates && typeof hs.coordinates.lat === 'number' && typeof hs.coordinates.lng === 'number') {
+      setPinnedCoords(hs.coordinates);
+      setPinnedPlaceInfo({ displayName: hs.address || hs.name, matchQuality: 'EXACT' });
+    } else {
+      setPinnedCoords(null);
+      setPinnedPlaceInfo(null);
+    }
+    setTimeout(() => {
+      formPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }, 50);
   };
 
   const cityMeta = MAHARASHTRA_CITIES.find(c => c.id === activeCityName);
@@ -276,11 +358,19 @@ export const NeedHotspotsCommand = ({
 
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(300px, 420px) minmax(0, 1fr)', gap: '14px', alignItems: 'start' }}>
         {/* Left: City Selection + Manual Hotspot Pin Form */}
-        <div className="cyber-panel" style={{ padding: '14px' }}>
+        <div
+          ref={formPanelRef}
+          className="cyber-panel"
+          style={{
+            padding: '14px',
+            borderColor: editingId ? 'rgba(56, 189, 248, 0.7)' : undefined,
+            boxShadow: editingId ? '0 0 0 1px rgba(56, 189, 248, 0.35)' : undefined
+          }}
+        >
           <div className="cyber-panel-header">
             <span className="cyber-panel-title">
               <Flame size={15} style={{ color: '#f97316' }} />
-              {editingId ? 'Edit Need Hotspot Zone' : 'Mark New Need Hotspot'}
+              {editingId ? 'Editing Need Hotspot Zone' : 'Mark New Need Hotspot'}
             </span>
           </div>
 
@@ -350,8 +440,8 @@ export const NeedHotspotsCommand = ({
               </select>
             </div>
 
-            {/* Step 3: Manual Address Entry + Pin Locator */}
-            <div>
+            {/* Step 3: Manual Address Entry + Live Search Suggestions + Pin Locator */}
+            <div style={{ position: 'relative' }}>
               <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: '#cbd5e1', marginBottom: '4px' }}>
                 3. Exact Manual Location / Landmark *
               </label>
@@ -359,10 +449,12 @@ export const NeedHotspotsCommand = ({
                 <input
                   type="text"
                   required
-                  placeholder={`Street, chowk, or landmark in ${activeCityName || 'city'}...`}
+                  placeholder={`Type road, chowk, or ground in ${activeCityName || 'city'}...`}
                   value={manualLocation}
+                  onFocus={() => setShowSuggestions(true)}
                   onChange={(e) => {
                     setManualLocation(e.target.value);
+                    setShowSuggestions(true);
                     setPinnedCoords(null);
                     setPinnedPlaceInfo(null);
                   }}
@@ -372,13 +464,59 @@ export const NeedHotspotsCommand = ({
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={handleLocateManualPin}
+                  onClick={() => handleLocateManualPin()}
                   disabled={isLocating}
                   style={{ whiteSpace: 'nowrap', fontSize: '11px' }}
                 >
                   {isLocating ? 'Locating...' : '📌 Pin'}
                 </Button>
               </div>
+
+              {showSuggestions && (isSearchingSuggest || suggestions.length > 0) && (
+                <div
+                  style={{
+                    marginTop: '4px',
+                    borderRadius: '8px',
+                    backgroundColor: '#071020',
+                    border: '1px solid #334155',
+                    boxShadow: '0 10px 24px rgba(0, 0, 0, 0.45)',
+                    overflow: 'hidden',
+                    maxHeight: '175px',
+                    overflowY: 'auto'
+                  }}
+                >
+                  {isSearchingSuggest && (
+                    <div style={{ padding: '7px 10px', fontSize: '11px', color: '#94a3b8' }}>
+                      Searching {activeCityName || 'Maharashtra'} map...
+                    </div>
+                  )}
+                  {suggestions.map((item, idx) => (
+                    <button
+                      key={`${item.lat}-${item.lng}-${idx}`}
+                      type="button"
+                      onClick={() => handleSelectSuggestion(item)}
+                      style={{
+                        width: '100%',
+                        padding: '7px 10px',
+                        display: 'flex',
+                        alignItems: 'flex-start',
+                        gap: '7px',
+                        backgroundColor: 'transparent',
+                        border: 'none',
+                        borderBottom: '1px solid #1e293b',
+                        color: '#e2e8f0',
+                        fontSize: '11.5px',
+                        textAlign: 'left',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <MapPin size={13} style={{ color: '#38bdf8', flexShrink: 0, marginTop: '2px' }} />
+                      <span style={{ lineHeight: 1.35 }}>{item.displayName}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
               {pinnedCoords && (
                 <div
                   className="cyber-mono"
@@ -391,11 +529,11 @@ export const NeedHotspotsCommand = ({
                 >
                   📌 Pinned: {pinnedCoords.lat.toFixed(4)}° N, {pinnedCoords.lng.toFixed(4)}° E
                   {pinnedPlaceInfo?.displayName ? ` • ${pinnedPlaceInfo.displayName}` : ''}
-                  {pinnedPlaceInfo?.matchQuality === 'CITY_FALLBACK' ? ' (Approx city area — click map to adjust)' : ''}
+                  {pinnedPlaceInfo?.matchQuality === 'CITY_FALLBACK' ? ' (Approx city area — pick a suggestion above or click map to adjust)' : ''}
                 </div>
               )}
               <div style={{ fontSize: '10.5px', color: '#94a3b8', marginTop: '4px' }}>
-                Tip: Click 📌 Pin after typing an address, or click directly anywhere on the map to move the pin.
+                Tip: Pick a live map suggestion, click 📌 Pin, or click directly anywhere on the map to place the exact pin.
               </div>
             </div>
 
@@ -480,16 +618,52 @@ export const NeedHotspotsCommand = ({
                   City Need Hotspots Map ({visibleHotspots.length} Zones • ~{totalEstimatedPeople} Needy People)
                 </span>
               </div>
-              <select
-                value={filterCity}
-                onChange={(e) => setFilterCity(e.target.value)}
-                style={{ fontSize: '11.5px', padding: '4px 8px', width: 'auto' }}
-              >
-                <option value="ALL">All Cities ({hotspots.length})</option>
-                {Array.from(new Set(hotspots.map(h => h.city).filter(Boolean))).map(c => (
-                  <option key={c} value={c}>{c}</option>
-                ))}
-              </select>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                  <input
+                    type="text"
+                    value={mapSearchInput}
+                    onChange={(e) => setMapSearchInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        if (mapSearchInput.trim()) {
+                          setManualLocation(mapSearchInput.trim());
+                          handleLocateManualPin(mapSearchInput.trim());
+                        }
+                      }
+                    }}
+                    placeholder={`Find spot in ${activeCityName || 'city'}...`}
+                    style={{ fontSize: '11.5px', padding: '4px 8px', width: '180px' }}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    icon={Search}
+                    disabled={isLocating}
+                    onClick={() => {
+                      if (mapSearchInput.trim()) {
+                        setManualLocation(mapSearchInput.trim());
+                        handleLocateManualPin(mapSearchInput.trim());
+                      }
+                    }}
+                    style={{ fontSize: '11px', padding: '4px 8px' }}
+                  >
+                    Find
+                  </Button>
+                </div>
+                <select
+                  value={filterCity}
+                  onChange={(e) => setFilterCity(e.target.value)}
+                  style={{ fontSize: '11.5px', padding: '4px 8px', width: 'auto' }}
+                >
+                  <option value="ALL">All Cities ({hotspots.length})</option>
+                  {Array.from(new Set(hotspots.map(h => h.city).filter(Boolean))).map(c => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             <LeafletMapCanvas
