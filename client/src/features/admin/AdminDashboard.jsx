@@ -1592,6 +1592,22 @@ export const AdminDashboard = ({
                                 </Button>
                               </>
                             )}
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              icon={Trash2}
+                              title={`Delete ${vol.name} profile & data`}
+                              onClick={() => {
+                                const vid = vol.id || vol._id;
+                                if (window.confirm(`Permanently delete volunteer "${vol.name}" and all their profile, ID proof, GPS, and notification data?`)) {
+                                  storageService.deleteVolunteer(vid);
+                                  if (selectedVolunteerId === vid) setSelectedVolunteerId(null);
+                                  setDispatchFeedback(`✓ Deleted volunteer "${vol.name}" and associated records.`);
+                                  setTimeout(() => setDispatchFeedback(''), 5000);
+                                }
+                              }}
+                              style={{ color: '#f87171', borderColor: 'rgba(239, 68, 68, 0.35)', padding: '4px 8px' }}
+                            />
                           </div>
                         </td>
                       </tr>
@@ -1888,6 +1904,13 @@ export const AdminDashboard = ({
         }}
         onSuspend={(id, notes) => {
           onUpdateVolunteerStatus(id, VOLUNTEER_STATUS.SUSPENDED, notes);
+        }}
+        onDelete={(id) => {
+          const deletedName = verifyingVolunteer?.name || 'Volunteer';
+          storageService.deleteVolunteer(id);
+          if (selectedVolunteerId === id) setSelectedVolunteerId(null);
+          setDispatchFeedback(`✓ Deleted volunteer "${deletedName}" and associated data.`);
+          setTimeout(() => setDispatchFeedback(''), 5000);
         }}
       />
 

@@ -285,4 +285,83 @@ describe('AnnaSetu Backend Security, API & Expiry Engine', () => {
     assert.equal(meData.user.name, 'Kiran Deshmukh');
     assert.equal(meData.user.password, undefined);
   });
+
+  test('Admin DELETE /api/volunteers/:id removes profile, notifications, live GPS, and unassigns active rescues', async () => {
+    const volReg = await fetch(`${baseUrl}/api/auth/register-volunteer`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: 'vol-delete-test',
+        name: 'Removable Sevak',
+        username: 'removablesevak',
+        phone: '+91 98888 77777',
+        password: 'sevakpass'
+      })
+    });
+    assert.equal(volReg.status, 201);
+    const { token: volToken, volunteer } = await volReg.json();
+
+    // Non-admin cannot delete a volunteer
+    const forbidDel = await fetch(`${baseUrl}/api/volunteers/${volunteer.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${volToken}` }
+    });
+    assert.equal(forbidDel.status, 403);
+
+    // Seed live GPS, notification, and active assignment for this volunteer
+    await fetch(`${baseUrl}/api/maps/live-location`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${volToken}` },
+      body: JSON.stringify({ volunteerId: volunteer.id, name: volunteer.name, lat: 21.0, lng: 75.56 })
+    });
+    fileDb.insert('notifications', {
+      id: 'notif-del-vol-1',
+      forRole: 'VOLUNTEER',
+      recipientId: volunteer.id,
+      volunteerId: volunteer.id,
+      title: 'Test Alert',
+      message: 'Should be purged on delete'
+    });
+    fileDb.insert('donations', {
+      id: 'dn-del-vol-1',
+      publicReference: 'AS-888',
+      foodDescription: 'Test Rice',
+      quantityMeals: 40,
+      pickupAddress: 'Jalgaon',
+      donorName: 'Test Donor',
+      donorPhone: '9000011111',
+      status: 'ACCEPTED',
+      assignedVolunteerId: volunteer.id,
+      assignedVolunteerName: volunteer.name,
+      matchedVolunteerIds: [volunteer.id],
+      safeConsumptionDeadline: new Date(Date.now() + 3600000).toISOString(),
+      timeline: []
+    });
+
+    const adminRes = await fetch(`${baseUrl}/api/auth/login-admin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: 'admin123' })
+    });
+    const { token: adminToken } = await adminRes.json();
+
+    const delRes = await fetch(`${baseUrl}/api/volunteers/${volunteer.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` }
+    });
+    assert.equal(delRes.status, 200);
+    const delBody = await delRes.json();
+    assert.equal(delBody.success, true);
+
+    assert.equal(fileDb.findById('volunteers', volunteer.id), undefined);
+    assert.equal(fileDb.get('notifications').some(n => n.volunteerId === volunteer.id), false);
+    const updatedDon = fileDb.findById('donations', 'dn-del-vol-1');
+    assert.equal(updatedDon.status, 'APPROVED_FOR_MATCHING');
+    assert.equal(updatedDon.assignedVolunteerId, null);
+    assert.equal(updatedDon.matchedVolunteerIds.includes(volunteer.id), false);
+
+    const locsRes = await fetch(`${baseUrl}/api/maps/live-locations`);
+    const locs = await locsRes.json();
+    assert.equal(locs.some(l => l.volunteerId === volunteer.id), false);
+  });
 });

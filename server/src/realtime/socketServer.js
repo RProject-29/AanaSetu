@@ -93,3 +93,8 @@ export const emitRealtimeEvent = (eventName, payload, targetRole = null) => {
 };
 
 export const getLiveVolunteerLocations = () => Array.from(liveVolunteerLocations.values());
+
+export const removeVolunteerLocation = (volunteerId) => {
+  if (!volunteerId) return false;
+  return liveVolunteerLocations.delete(volunteerId);
+};

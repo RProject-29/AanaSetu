@@ -1,9 +1,11 @@
 import { fileDb } from '../data/fileDb.js';
 import { getDBMode } from '../config/db.js';
 import { UserModel } from '../models/User.js';
+import { DonationModel } from '../models/Donation.js';
+import { NotificationModel } from '../models/Notification.js';
 import { buildIdFilter } from '../utils/idQuery.js';
 import { hashPassword, sanitizeUser } from '../utils/authUtils.js';
-import { emitRealtimeEvent } from '../realtime/socketServer.js';
+import { emitRealtimeEvent, removeVolunteerLocation } from '../realtime/socketServer.js';
 
 export const getVolunteers = async (req, res) => {
   try {
@@ -114,6 +116,92 @@ export const toggleVolunteerAvailability = async (req, res) => {
     const sanitized = sanitizeUser(updated);
     emitRealtimeEvent('volunteer:updated', sanitized);
     res.json(sanitized);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+};
+
+export const deleteVolunteer = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const activeStatuses = ['ASSIGNED_AWAITING_ACCEPTANCE', 'ACCEPTED', 'VOLUNTEER_AT_PICKUP'];
+
+    if (getDBMode() === 'MONGODB') {
+      const vol = await UserModel.findOne({ ...buildIdFilter(id), role: 'VOLUNTEER' });
+      if (!vol) return res.status(404).json({ error: 'Volunteer not found' });
+
+      const volId = vol.id || String(vol._id);
+      const volName = vol.name || 'Volunteer';
+
+      await UserModel.deleteOne({ _id: vol._id });
+      await NotificationModel.deleteMany({
+        $or: [{ recipientId: volId }, { volunteerId: volId }]
+      });
+
+      await DonationModel.updateMany(
+        { assignedVolunteerId: volId, status: { $in: activeStatuses } },
+        {
+          $set: { status: 'APPROVED_FOR_MATCHING', assignedVolunteerId: null, assignedVolunteerName: null },
+          $push: {
+            timeline: {
+              status: 'APPROVED_FOR_MATCHING',
+              timestamp: new Date().toISOString(),
+              actor: 'Admin',
+              note: `Volunteer ${volName} profile deleted by Admin; mission returned to matching queue.`
+            }
+          }
+        }
+      );
+      await DonationModel.updateMany(
+        { $or: [{ matchedVolunteerIds: volId }, { declinedByVolunteerIds: volId }] },
+        { $pull: { matchedVolunteerIds: volId, declinedByVolunteerIds: volId } }
+      );
+
+      removeVolunteerLocation(volId);
+      emitRealtimeEvent('volunteer:deleted', { id: volId });
+      return res.json({ success: true, id: volId, message: `Volunteer "${volName}" and associated data deleted.` });
+    }
+
+    const vol = fileDb.findById('volunteers', id);
+    if (!vol) return res.status(404).json({ error: 'Volunteer not found' });
+
+    const volId = vol.id;
+    const volName = vol.name || 'Volunteer';
+    fileDb.remove('volunteers', volId);
+
+    const remainingNotifs = fileDb.get('notifications').filter(n => n.recipientId !== volId && n.volunteerId !== volId);
+    fileDb.replace('notifications', remainingNotifs);
+
+    const activeSet = new Set(activeStatuses);
+    const updatedDonations = fileDb.get('donations').map(d => {
+      const next = { ...d };
+      if (Array.isArray(next.matchedVolunteerIds)) {
+        next.matchedVolunteerIds = next.matchedVolunteerIds.filter(vid => vid !== volId);
+      }
+      if (Array.isArray(next.declinedByVolunteerIds)) {
+        next.declinedByVolunteerIds = next.declinedByVolunteerIds.filter(vid => vid !== volId);
+      }
+      if (next.assignedVolunteerId === volId && activeSet.has(next.status)) {
+        next.status = 'APPROVED_FOR_MATCHING';
+        next.assignedVolunteerId = null;
+        next.assignedVolunteerName = null;
+        next.timeline = [
+          ...(next.timeline || []),
+          {
+            status: 'APPROVED_FOR_MATCHING',
+            timestamp: new Date().toISOString(),
+            actor: 'Admin',
+            note: `Volunteer ${volName} profile deleted by Admin; mission returned to matching queue.`
+          }
+        ];
+      }
+      return next;
+    });
+    fileDb.replace('donations', updatedDonations);
+
+    removeVolunteerLocation(volId);
+    emitRealtimeEvent('volunteer:deleted', { id: volId });
+    res.json({ success: true, id: volId, message: `Volunteer "${volName}" and associated data deleted.` });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

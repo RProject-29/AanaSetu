@@ -149,6 +149,9 @@ export const storageService = {
     socketService.on('donation:created', (donation) => upsertById(STORAGE_KEYS.DONATIONS, INITIAL_DONATIONS, donation, true));
     socketService.on('donation:updated', (donation) => upsertById(STORAGE_KEYS.DONATIONS, INITIAL_DONATIONS, donation, true));
     socketService.on('volunteer:updated', (vol) => upsertById(STORAGE_KEYS.VOLUNTEERS, INITIAL_VOLUNTEERS, vol, false));
+    socketService.on('volunteer:deleted', ({ id }) => {
+      this._purgeVolunteerFromLocalCache(id);
+    });
     socketService.on('destination:created', (dest) => upsertById(STORAGE_KEYS.DESTINATIONS, INITIAL_DESTINATIONS, dest, false));
     socketService.on('destination:updated', (dest) => upsertById(STORAGE_KEYS.DESTINATIONS, INITIAL_DESTINATIONS, dest, false));
     socketService.on('destination:deleted', ({ id }) => {
@@ -1220,6 +1223,68 @@ export const storageService = {
 
     notifyChange();
     return list[index];
+  },
+
+  _purgeVolunteerFromLocalCache(volunteerId) {
+    if (!volunteerId) return;
+
+    const volunteers = this.getVolunteers().filter(v => v.id !== volunteerId && v._id !== volunteerId);
+    localStorage.setItem(STORAGE_KEYS.VOLUNTEERS, JSON.stringify(volunteers));
+
+    const liveLocs = this.getLiveVolunteerLocations();
+    if (liveLocs && liveLocs[volunteerId]) {
+      delete liveLocs[volunteerId];
+      localStorage.setItem(STORAGE_KEYS.LIVE_LOCATIONS, JSON.stringify(liveLocs));
+    }
+
+    const notifs = this.getNotifications().filter(
+      n => n.recipientId !== volunteerId && n.volunteerId !== volunteerId
+    );
+    localStorage.setItem(STORAGE_KEYS.NOTIFICATIONS, JSON.stringify(notifs));
+
+    const activeStatuses = new Set([
+      DONATION_STATUS.ASSIGNED_AWAITING_ACCEPTANCE,
+      DONATION_STATUS.ACCEPTED,
+      DONATION_STATUS.VOLUNTEER_AT_PICKUP
+    ]);
+    const donations = this.getDonations().map(d => {
+      const next = { ...d };
+      if (Array.isArray(next.matchedVolunteerIds)) {
+        next.matchedVolunteerIds = next.matchedVolunteerIds.filter(vid => vid !== volunteerId);
+      }
+      if (Array.isArray(next.declinedByVolunteerIds)) {
+        next.declinedByVolunteerIds = next.declinedByVolunteerIds.filter(vid => vid !== volunteerId);
+      }
+      if (next.assignedVolunteerId === volunteerId && activeStatuses.has(next.status)) {
+        next.status = DONATION_STATUS.APPROVED_FOR_MATCHING;
+        next.assignedVolunteerId = null;
+        next.assignedVolunteerName = null;
+      }
+      return next;
+    });
+    localStorage.setItem(STORAGE_KEYS.DONATIONS, JSON.stringify(donations));
+
+    if (localStorage.getItem(STORAGE_KEYS.ACTIVE_VOLUNTEER_ID) === volunteerId) {
+      localStorage.setItem(STORAGE_KEYS.ACTIVE_VOLUNTEER_ID, '');
+      localStorage.setItem(STORAGE_KEYS.VOLUNTEER_LOGGED_IN, 'false');
+      apiService.clearAuthToken('VOLUNTEER');
+      socketService.refreshAuth();
+    }
+
+    notifyChange();
+  },
+
+  async deleteVolunteer(volunteerId) {
+    if (!volunteerId) return { ok: false };
+    this._purgeVolunteerFromLocalCache(volunteerId);
+    try {
+      const res = await apiService.deleteVolunteer(volunteerId);
+      this.syncWithBackend();
+      return { ok: true, ...res };
+    } catch (err) {
+      console.warn('[StorageService] Volunteer delete push to API failed:', err.message);
+      return { ok: false, error: err.message };
+    }
   },
 
   // Selected Maharashtra City / Custom City Focus

@@ -221,6 +221,14 @@ export const apiService = {
     return handleResponse(res);
   },
 
+  async deleteVolunteer(id) {
+    const res = await fetch(`${getApiBase()}/volunteers/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders('ADMIN', false)
+    });
+    return handleResponse(res);
+  },
+
   // Destinations
   async getDestinations(includeInactive = false) {
     const url = includeInactive ? `${getApiBase()}/destinations?all=true` : `${getApiBase()}/destinations`;

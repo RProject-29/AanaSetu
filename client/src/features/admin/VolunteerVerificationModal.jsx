@@ -10,7 +10,8 @@ import {
   Bike,
   ShieldCheck,
   Phone,
-  Mail
+  Mail,
+  Trash2
 } from 'lucide-react';
 
 export const VolunteerVerificationModal = ({
@@ -19,10 +20,12 @@ export const VolunteerVerificationModal = ({
   volunteer,
   onApprove,
   onReject,
-  onSuspend
+  onSuspend,
+  onDelete
 }) => {
   const [adminNotes, setAdminNotes] = useState('Identity verified against government database. Transport confirmed.');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   if (!volunteer) return null;
 
@@ -137,25 +140,52 @@ export const VolunteerVerificationModal = ({
 
         {/* Actions */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginTop: '10px' }}>
-          {volunteer.status === VOLUNTEER_STATUS.VERIFIED_ACTIVE && onSuspend ? (
-            <Button
-              variant="outline"
-              icon={XCircle}
-              onClick={handleSuspend}
-              style={{ color: '#fbbf24', borderColor: 'rgba(245, 158, 11, 0.45)' }}
-            >
-              Suspend Account
-            </Button>
-          ) : (
-            <Button
-              variant="outline"
-              icon={XCircle}
-              onClick={handleReject}
-              style={{ color: 'var(--status-danger-text)' }}
-            >
-              Reject Application
-            </Button>
-          )}
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+            {volunteer.status === VOLUNTEER_STATUS.VERIFIED_ACTIVE && onSuspend ? (
+              <Button
+                variant="outline"
+                icon={XCircle}
+                onClick={handleSuspend}
+                style={{ color: '#fbbf24', borderColor: 'rgba(245, 158, 11, 0.45)' }}
+              >
+                Suspend Account
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                icon={XCircle}
+                onClick={handleReject}
+                style={{ color: 'var(--status-danger-text)' }}
+              >
+                Reject Application
+              </Button>
+            )}
+
+            {onDelete && (
+              !confirmDelete ? (
+                <Button
+                  variant="outline"
+                  icon={Trash2}
+                  onClick={() => setConfirmDelete(true)}
+                  style={{ color: '#f87171', borderColor: 'rgba(239, 68, 68, 0.45)' }}
+                >
+                  Delete Profile &amp; Data
+                </Button>
+              ) : (
+                <Button
+                  variant="danger"
+                  icon={Trash2}
+                  onClick={() => {
+                    onDelete(volunteer.id || volunteer._id);
+                    setConfirmDelete(false);
+                    onClose();
+                  }}
+                >
+                  Confirm Permanent Delete
+                </Button>
+              )
+            )}
+          </div>
 
           <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
             <Button variant="outline" onClick={onClose}>
